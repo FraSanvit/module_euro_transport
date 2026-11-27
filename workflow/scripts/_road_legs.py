@@ -75,9 +75,25 @@ class RoutingGraph:
         sort = np.argsort(member_link[mask], kind="stable")
         self.member_edges = base[mask][sort]
         self.member_ptr = np.r_[0, np.cumsum(np.bincount(member_link[mask], minlength=k))]
-        a, b, h = lo2[self.links], hi2[self.links], lh[self.links]
-        self.matrix = sp.csr_matrix((np.r_[h, h], (np.r_[a, b], np.r_[b, a])), shape=(n_nodes, n_nodes))
-        self.junctions = np.unique(np.r_[a, b])
+        self._a, self._b, self._h = lo2[self.links], hi2[self.links], lh[self.links]
+        self.matrix = self._matrix(self._h)
+        self.junctions = np.unique(np.r_[self._a, self._b])
+
+    def _matrix(self, hours: np.ndarray) -> sp.csr_matrix:
+        a, b = self._a, self._b
+        return sp.csr_matrix((np.r_[hours, hours], (np.r_[a, b], np.r_[b, a])), shape=(self.n_nodes, self.n_nodes))
+
+    def perturbed(self, sigma: float, seed: int) -> "RoutingGraph":
+        """Copy whose link times are multiplied by lognormal noise (median 1), the same both ways.
+
+        Averaging flows over several perturbed copies spreads trips over near-equal routes
+        (Burrell 1968) instead of putting all of them on the single fastest one.
+        """
+        noise = np.exp(np.random.default_rng(seed).normal(0.0, sigma, len(self._h)))
+        other = object.__new__(RoutingGraph)
+        other.__dict__.update(self.__dict__)
+        other.matrix = self._matrix(self._h * noise)
+        return other
 
     def link_between(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         """Link of the fastest connection between adjacent junctions."""
@@ -172,3 +188,20 @@ def route_zone(graph: RoutingGraph, edges: pd.DataFrame, source: int, targets: n
         return edge, np.array([]), np.nan
     vkm = trips * edges["length_m"].to_numpy()[edge] / 1e3
     return edge, vkm / vkm.sum(), vkm.sum() / reached
+
+
+def cluster_points(xy: np.ndarray, weight: np.ndarray, k: int, seed: int = 0, iterations: int = 20) -> np.ndarray:
+    """Weighted k-means: cluster label of each point (k is capped at the number of points)."""
+    k = min(k, len(xy))
+    if k <= 1:
+        return np.zeros(len(xy), dtype=int)
+    rng = np.random.default_rng(seed)
+    centres = xy[rng.choice(len(xy), size=k, replace=False, p=weight / weight.sum())]
+    label = np.zeros(len(xy), dtype=int)
+    for _ in range(iterations):
+        label = np.argmin(((xy[:, None, :] - centres[None, :, :]) ** 2).sum(axis=2), axis=1)
+        for j in range(k):
+            m = label == j
+            if m.any() and weight[m].sum() > 0:
+                centres[j] = np.average(xy[m], axis=0, weights=weight[m])
+    return label

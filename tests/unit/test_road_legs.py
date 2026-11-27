@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from _road_legs import RoutingGraph, nearest_nodes, route_tree, route_zone, tree_flows
+from _road_legs import RoutingGraph, cluster_points, nearest_nodes, route_tree, route_zone, tree_flows
 
 SPEED = [80.0, 70.0, 60.0, 50.0, 40.0]
 
@@ -76,3 +76,23 @@ def test_route_tree_routes_several_kinds_of_trips_at_once():
     edge, trips, reached = route_tree(graph, 0, np.array([2, 3]), weight)
     got = {e: tuple(t) for e, t in zip(edge.tolist(), trips.tolist(), strict=True)}
     assert got == {0: (3.0, 5.0), 1: (1.0, 0.0), 2: (2.0, 5.0)} and reached == 8.0
+
+
+def test_perturbed_graph_spreads_trips_over_near_equal_routes():
+    # Two routes 0-1-3 and 0-2-3 of equal time: one shortest-path run uses one of them,
+    # averaging perturbed runs uses both. The original graph is unchanged.
+    edges = pd.DataFrame({"u": [0, 1, 0, 2], "v": [1, 3, 2, 3], "length_m": 1000.0, "cls": 0})
+    graph = RoutingGraph(edges, 4, SPEED, contract=False)
+    used = np.zeros(4)
+    for seed in range(20):
+        edge, trips, _ = route_tree(graph.perturbed(0.25, seed), 0, np.array([3]), np.array([1.0]))
+        np.add.at(used, edge, trips)
+    assert used[0] > 3 and used[2] > 3 and used.sum() == pytest.approx(40.0)
+    assert graph.matrix[0, 1] == pytest.approx(1 / 80)
+
+
+def test_cluster_points_separates_groups():
+    xy = np.array([[0.0, 0.0], [1.0, 0.0], [100.0, 0.0], [101.0, 0.0]])
+    label = cluster_points(xy, np.ones(4), k=2)
+    assert label[0] == label[1] and label[2] == label[3] and label[0] != label[2]
+    assert cluster_points(xy[:1], np.ones(1), k=3).tolist() == [0]
