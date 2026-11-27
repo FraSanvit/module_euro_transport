@@ -326,6 +326,9 @@ heavy_duty:
       # Connected pieces of a country's network with less road than this are dropped
       # (fragments at the border, small islands): walkers would bounce between dead ends.
       min_component_km: 10
+      # Road nodes in sea cells of the grid (bridges, causeways, islets such as Sprogø on the
+      # Great Belt) take the country of the nearest land cell within this distance.
+      sea_fill_km: 10
       # Routing strip (§6.10, H8d): each country's graph is joined with the roads of its
       # land neighbours within this distance, so that routes choose their border crossing.
       # Neighbours outside the scope have no roads: trips end at the border (or the port).
@@ -427,6 +430,9 @@ heavy_duty:
       crossing_reach_km: 45
       snap_km: 5
       access_limit_h: 1.5
+      # Starting points and crossings snap only to pieces of the long-haul network with at
+      # least this many junctions (not to short roads linked only by tertiary roads).
+      min_piece_junctions: 100
       # Route spreading (Burrell): runs with lognormal noise on link times; 1 run = off.
       runs: 1
       sigma: 0.25

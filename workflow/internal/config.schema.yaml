@@ -53,6 +53,19 @@ properties:
             type: number
             exclusiveMinimum: 0
             default: 1.0
+      allocation:
+        type: object
+        additionalProperties: false
+        default: {}
+        properties:
+          network:
+            description: >-
+              Keys of the long-haul and international allocation: ETISplus (its E-road
+              network and straight first/last legs) or osm (ETISplus demand routed on
+              each country's OpenStreetMap roads, short-haul walked on them).
+            type: string
+            enum: [etisplus, osm]
+            default: etisplus
       short_haul:
         type: object
         additionalProperties: false

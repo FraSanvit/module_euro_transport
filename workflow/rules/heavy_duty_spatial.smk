@@ -253,14 +253,60 @@ def spatial_inputs():
     }
 
 
+def allocation_network():
+    return config["heavy_duty"]["allocation"]["network"]
+
+
+def allocation_keys():
+    """Key rasters of the allocation: ETISplus (E-roads + legs) or the road keys."""
+    if allocation_network() == "osm":
+        return {
+            "road_long_dom": f"{SPATIAL_DIR}/road_long_dom.tif",
+            "road_long_int": f"{SPATIAL_DIR}/road_long_int.tif",
+            "road_short": f"{SPATIAL_DIR}/road_short.tif",
+        }
+    return {
+        k: f"{SPATIAL_DIR}/etisplus_{k}.tif"
+        for k in ["network_dom", "network_int", "legs_dom", "legs_int"]
+    }
+
+
+rule prepare_heavy_duty_road_keys:
+    input:
+        **{
+            f"edges_{c}": f"{SPATIAL_DIR}/roads/{c}_edges.parquet"
+            for c in hd_countries()
+        },
+        **{
+            f"long_{c}": f"{SPATIAL_DIR}/roads/{c}_long_haul_vkm.parquet"
+            for c in hd_countries()
+        },
+        **{
+            f"short_{c}": f"{SPATIAL_DIR}/roads/{c}_short_haul_vkm.parquet"
+            for c in hd_countries()
+        },
+        grid=rules.prepare_heavy_duty_grid.output.raster,
+    output:
+        long_dom=f"{SPATIAL_DIR}/road_long_dom.tif",
+        long_int=f"{SPATIAL_DIR}/road_long_int.tif",
+        short=f"{SPATIAL_DIR}/road_short.tif",
+    log:
+        "<logs>/prepare_heavy_duty_road_keys.log",
+    conda:
+        "../envs/module.yaml"
+    params:
+        countries=hd_countries(),
+    message:
+        "Road keys on the grid: routed long-haul / international and walked short-haul truck-km."
+    script:
+        "../scripts/prepare_heavy_duty_road_keys.py"
+
+
 rule allocate_heavy_duty_vkm:
     input:
         **spatial_inputs(),
+        **allocation_keys(),
         levels=rules.fill_heavy_duty_levels.output.levels,
-        network_dom=rules.prepare_heavy_duty_etisplus_keys.output.network_dom,
-        network_int=rules.prepare_heavy_duty_etisplus_keys.output.network_int,
-        legs_dom=rules.prepare_heavy_duty_etisplus_keys.output.legs_dom,
-        legs_int=rules.prepare_heavy_duty_etisplus_keys.output.legs_int,
     output:
         international="<results>/heavy_duty/{year}/vkm_international.tif",
         domestic_long="<results>/heavy_duty/{year}/vkm_domestic_long.tif",
@@ -276,6 +322,8 @@ rule allocate_heavy_duty_vkm:
         epochs=short_haul_epochs(),
         versions=HD["spatial"]["nuts3"]["versions"],
         codes=HD["country_codes"],
+        network=allocation_network(),
+        key_names=list(allocation_keys()),
     message:
         "Heavy-duty vkm rasters for {wildcards.year}: national levels spread over their keys."
     script:
@@ -323,7 +371,7 @@ rule download_heavy_duty_osm:
     message:
         "Download the Geofabrik OSM extract of {wildcards.country} (up to ~4 GB)."
     shell:
-        'curl -sSfL --retry 5 --retry-delay 10 -o {output.pbf} "{params.url}" 2> {log}'
+        'curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o {output.pbf} "{params.url}" 2> {log}'
 
 
 def osm_highway_filter():
@@ -369,6 +417,7 @@ rule prepare_heavy_duty_road_graph:
     params:
         classes=config["heavy_duty"]["short_haul"]["network"]["classes"],
         min_component_km=HD["spatial"]["osm"]["min_component_km"],
+        sea_fill_km=HD["spatial"]["osm"]["sea_fill_km"],
     message:
         "Road graph of {wildcards.country}: OSM ways split at junctions, edges inside the country."
     script:
@@ -412,6 +461,7 @@ rule prepare_heavy_duty_road_strip:
         neighbours=lambda wc: road_neighbours(wc.country),
         classes=config["heavy_duty"]["short_haul"]["network"]["classes"],
         strip_km=HD["spatial"]["osm"]["strip_km"],
+        sea_fill_km=HD["spatial"]["osm"]["sea_fill_km"],
     message:
         "Routing graph of {wildcards.country}: its roads + a strip of its land neighbours."
     script:

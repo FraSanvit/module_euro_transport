@@ -2,9 +2,12 @@
 
 vkm[cell, component] = level_c,component x key_cell / sum of the key over the cells of c,
 computed by gregor (disaggregate_polygon_to_raster) on one combined key per component.
-Keys: international -> ETISplus international (E-roads + first and last legs);
-domestic long-haul -> ETISplus domestic (for countries ETISplus does not cover: the
-international key); domestic short-haul -> NUTS-3 tonnes x population. A key that sums
+Keys (`network: etisplus`): international -> ETISplus international (E-roads + first and
+last legs); domestic long-haul -> ETISplus domestic (for countries ETISplus does not cover:
+the international key); domestic short-haul -> NUTS-3 tonnes x weight raster (area key).
+With `network: osm` (§6.10 H8d): the routed truck-km on each country's roads for
+international and domestic long-haul, and the walked short-haul truck-km for domestic
+short-haul, each falling back to the area key. A key that sums
 to zero in a country falls back to the short-haul key, then to an even spread (e.g.
 islands without a network: CYP, ISL, MLT); the key is chosen per country before gregor
 is called. Cells belong to the country containing their centre (the grid's country
@@ -57,7 +60,7 @@ def allocate(polygons: gpd.GeoDataFrame, level: np.ndarray, key: np.ndarray, pro
 
 def main(
     levels_path, grid_path, polygons_path, population_paths: dict, nuts_rasters: dict, nuts_codes_path,
-    tonnes_path, key_paths: dict, codes, year: int, output_paths: dict, report_path,
+    tonnes_path, key_paths: dict, codes, year: int, output_paths: dict, report_path, network: str = "etisplus",
 ):  # fmt: skip
     """Write the three component rasters of `year` and the conservation report."""
     ids, profile = read_raster(grid_path)
@@ -80,8 +83,11 @@ def main(
     for row in report.itertuples():
         LOGGER.info("%s %d short-haul key: %s (data year %s, NUTS %s).", row.country_id, year, row.method, row.data_year, row.version)
     k = {name: read_raster(path)[0].astype("float64") for name, path in key_paths.items()}
-    key_int = k["network_int"] + k["legs_int"]
-    key_dom = k["network_dom"] + k["legs_dom"]
+    if network == "osm":
+        key_int, key_dom, road_short = k["road_long_int"], k["road_long_dom"], k["road_short"]
+    else:
+        key_int = k["network_int"] + k["legs_int"]
+        key_dom = k["network_dom"] + k["legs_dom"]
     even = (ids >= 0).astype("float64")
     not_covered = levels["flags"].fillna("").str.contains(NOT_COVERED).to_numpy()
     n = len(countries)
@@ -90,11 +96,15 @@ def main(
         "domestic_long": ([key_dom, key_int, short, even], [[1, 2, 3] if nc else [0, 2, 3] for nc in not_covered]),
         "domestic_short": ([short, even], [[0, 1]] * n),
     }
+    source = "roads" if network == "osm" else "etisplus"
     names = {
-        "international": ["etisplus_international", "short_haul", "even"],
-        "domestic_long": ["etisplus_domestic", "etisplus_international", "short_haul", "even"],
+        "international": [f"{source}_international", "short_haul", "even"],
+        "domestic_long": [f"{source}_domestic", f"{source}_international", "short_haul", "even"],
         "domestic_short": ["short_haul", "even"],
     }
+    if network == "osm":
+        plans["domestic_short"] = ([road_short, short, even], [[0, 1, 2]] * n)
+        names["domestic_short"] = ["roads_short_haul", "short_haul", "even"]
     rows = []
     valid = ids >= 0
     for component, (keys, orders) in plans.items():
@@ -132,9 +142,10 @@ if __name__ == "__main__":
         nuts_rasters={v: snakemake.input[f"nuts_{v}"] for v in versions},  # noqa: F821
         nuts_codes_path=snakemake.input.nuts_codes,  # noqa: F821
         tonnes_path=snakemake.input.tonnes,  # noqa: F821
-        key_paths={k: snakemake.input[k] for k in ["network_dom", "network_int", "legs_dom", "legs_int"]},  # noqa: F821
+        key_paths={k: snakemake.input[k] for k in snakemake.params.key_names},  # noqa: F821
         codes=snakemake.params.codes,  # noqa: F821
         year=int(snakemake.wildcards.year),  # noqa: F821
         output_paths={c: snakemake.output[c] for c in COMPONENTS},  # noqa: F821
         report_path=snakemake.output.report,  # noqa: F821
+        network=snakemake.params.network,  # noqa: F821
     )
