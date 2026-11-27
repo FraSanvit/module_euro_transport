@@ -102,7 +102,8 @@ def build_edges(
 ) -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray, np.ndarray]:
     """Edges (u, v, length, way attributes) and graph nodes (x, y) from the flat way arrays.
 
-    `ways` has one row per way (in order) with columns `cls`, `oneway`, `ref`. Returns the
+    `ways` has one row per way (in order) with columns `cls`, `oneway`, `ref` (and optionally
+    `toll`, general toll for all vehicles). Returns the
     edges, the nodes, and the start/end positions of each edge in the flat arrays (for its
     geometry).
     """
@@ -119,6 +120,7 @@ def build_edges(
         "cls": ways["cls"].to_numpy()[way_of],
         "oneway": ways["oneway"].to_numpy()[way_of],
         "ref": ways["ref"].to_numpy()[way_of],
+        "toll": ways["toll"].to_numpy()[way_of] if "toll" in ways else False,
     })  # fmt: skip
     nodes = pd.DataFrame({"osm_id": graph_ids, "x": x[first], "y": y[first]})
     return edges, nodes, start, end

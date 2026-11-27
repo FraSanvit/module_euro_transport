@@ -96,3 +96,15 @@ def test_cluster_points_separates_groups():
     label = cluster_points(xy, np.ones(4), k=2)
     assert label[0] == label[1] and label[2] == label[3] and label[0] != label[2]
     assert cluster_points(xy[:1], np.ones(1), k=3).tolist() == [0]
+
+
+def test_toll_penalty_moves_trips_to_the_free_road():
+    # Toll motorway 0-1 (10 km, 7.5 min) vs free primary 0-2-1 (12 km at 60 km/h = 12 min).
+    # A toll worth 0.5 min/km (5 min) keeps the motorway; 0.6 min/km (6 min) diverts the trip.
+    edges = pd.DataFrame({
+        "u": [0, 0, 2], "v": [1, 2, 1], "length_m": [10000.0, 6000.0, 6000.0], "cls": [0, 2, 2], "toll": [True, False, False],
+    })  # fmt: skip
+    for minutes, used in [(0.0, 0), (0.4, 0), (0.6, 1)]:
+        graph = RoutingGraph(edges, 3, SPEED, contract=False, toll_h_per_km=minutes / 60)
+        edge, _, _ = route_tree(graph, 0, np.array([1]), np.array([1.0]))
+        assert (1 in edge.tolist()) == bool(used)

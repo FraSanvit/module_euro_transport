@@ -52,11 +52,11 @@ def read_ways(path, classes: list[str]):
         ids.extend(node_id)
         lons.extend(lon)
         lats.extend(lat)
-        rows.append((obj.id, cls, oneway_code(tags), tags.get("ref", "")))
+        rows.append((obj.id, cls, oneway_code(tags), tags.get("ref", ""), tags.get("toll") == "yes"))
     LOGGER.info(
         "Ways kept: %d; closed to heavy goods vehicles: %d.", len(rows), blocked
     )
-    ways = pd.DataFrame(rows, columns=["way_id", "cls", "oneway", "ref"])
+    ways = pd.DataFrame(rows, columns=["way_id", "cls", "oneway", "ref", "toll"])
     return (
         np.array(ids, dtype=np.int64),
         np.array(lons),

@@ -22,9 +22,12 @@ from scipy.spatial import cKDTree
 class RoutingGraph:
     """Undirected graph of links (runs of road edges) weighted by travel time [h]."""
 
-    def __init__(self, edges: pd.DataFrame, n_nodes: int, speed_kmh, contract: bool = True):
+    def __init__(self, edges: pd.DataFrame, n_nodes: int, speed_kmh, contract: bool = True, toll_h_per_km: float = 0.0):
         speed = np.asarray(speed_kmh, dtype=float)[edges["cls"].to_numpy()]
         hours = edges["length_m"].to_numpy() / 1e3 / speed
+        if toll_h_per_km > 0 and "toll" in edges:
+            # Toll as time: toll per km / value of time, on edges with a general toll.
+            hours = hours + edges["length_m"].to_numpy() / 1e3 * toll_h_per_km * edges["toll"].to_numpy(dtype=bool)
         u, v = edges["u"].to_numpy(), edges["v"].to_numpy()
         lo, hi = np.minimum(u, v), np.maximum(u, v)
         # Between two nodes keep the fastest edge (parallel edges, both carriageways).
