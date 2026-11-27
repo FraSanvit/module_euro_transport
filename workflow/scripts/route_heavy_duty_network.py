@@ -20,12 +20,19 @@ import numpy as np
 import pandas as pd
 from _etisplus import ETIS_TO_EUROSTAT
 from _raster import read_raster
-from _road_assign import assign, crossing_node, expand_segments, home_components
+from _road_assign import (
+    assign,
+    bridge_disconnected,
+    crossing_node,
+    expand_segments,
+    home_components,
+)
 from _road_legs import RoutingGraph, cluster_points, nearest_nodes, route_tree
 from _short_haul import short_haul_key
 from prepare_heavy_duty_etisplus_keys import population_for_year, zone_regions
 from pyproj import Transformer
 from scipy.ndimage import distance_transform_edt
+from scipy.sparse.csgraph import connected_components
 
 LOGGER = logging.getLogger(__name__)
 
@@ -54,8 +61,13 @@ def main(paths: dict, country: str, codes: dict, settings: dict, reference_year:
     main_g = RoutingGraph(main_e, len(sn), s["speeds_kmh"], toll_h_per_km=toll_h)
     access = RoutingGraph(roads, len(cnodes), s["speeds_kmh"], toll_h_per_km=toll_h)
     zone_of = sn["zone"].to_numpy()
-    home_j = main_g.junctions[zone_of[main_g.junctions] == 1]
-    strip_j = main_g.junctions[zone_of[main_g.junctions] == 2]
+    # Junctions in pieces of the long-haul network with at least `min_piece_junctions` (islands
+    # keep theirs; short roads linked to the rest only by excluded classes do not).
+    _, piece = connected_components(main_g.matrix, directed=False)
+    size = np.bincount(piece[main_g.junctions], minlength=piece.max() + 1)
+    usable = main_g.junctions[size[piece[main_g.junctions]] >= s.get("min_piece_junctions", 100)]
+    home_j = usable[zone_of[usable] == 1]
+    strip_j = usable[zone_of[usable] == 2]
     connected = home_components(main_g, home_j) if len(home_j) else np.zeros(len(sn), bool)
     LOGGER.info("%s: routing graph %d links (%d country junctions), access graph %d links.", country, main_g.matrix.nnz // 2, len(home_j), access.matrix.nnz // 2)
     # Starting points of the zones.
@@ -119,6 +131,8 @@ def main(paths: dict, country: str, codes: dict, settings: dict, reference_year:
     seg = expand_segments(seg, endpoints)
     LOGGER.info("%s: %d zones, %d starting points, %d crossings (%d at a port or border); segments routed with %.2f%% of the trucks.",
                 country, len(zdf), len(points), len(crossings), ports, 100 * seg["trucks"].sum() / total if total else 0.0)  # fmt: skip
+    seg, bridged = bridge_disconnected(main_g, seg, sn) if len(seg) else (seg, 0.0)
+    LOGGER.info("%s: %.2f%% of the trucks between disconnected parts of the network (islands): routed to the nearest coast on each side.", country, 100 * bridged)
     flows = assign(main_g, seg, s["runs"], s["sigma"]) if len(seg) else np.zeros((len(main_e), 2))
     mine = main_e["home_edge"].to_numpy() >= 0
     long = np.zeros((len(roads), 2))

@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from _road_assign import assign, crossing_node, expand_segments, home_components
+from _road_assign import assign, bridge_disconnected, crossing_node, expand_segments, home_components
 from _road_legs import RoutingGraph
 
 SPEED = [80.0, 60.0, 50.0, 42.0, 35.0]
@@ -46,3 +46,17 @@ def test_home_components_marks_nodes_reachable_from_the_country():
     assert home_components(graph, np.array([0])).tolist() == [True, True, False, False]
     assert np.allclose(graph.matrix.sum(), 2 * 2 * 1 / 80)
     pytest.importorskip("scipy")
+
+
+def test_bridge_disconnected_routes_each_side_to_its_coast():
+    # Mainland 0-1 (x = 0, 10) and island 2-3 (x = 30, 40); a trip from 0 to 3.
+    edges = pd.DataFrame({"u": [0, 2], "v": [1, 3], "length_m": 10000.0, "cls": 0})
+    nodes = pd.DataFrame({"x": [0.0, 10.0, 30.0, 40.0], "y": 0.0})
+    graph = RoutingGraph(edges, 4, SPEED, contract=False)
+    seg = pd.DataFrame({"na": [0, 0], "nb": [3, 1], "kind": ["dom", "dom"], "trucks": [4.0, 1.0]})
+    out, share = bridge_disconnected(graph, seg, nodes)
+    assert share == pytest.approx(0.8)
+    legs = sorted(map(tuple, out[["na", "nb", "trucks"]].to_numpy().tolist()))
+    assert legs == [(0, 1, 1.0), (0, 1, 4.0), (2, 3, 4.0)]  # 0 -> coast 1; island coast 2 -> 3
+    flows = assign(graph, out)
+    assert flows[:, 0].tolist() == [5.0, 4.0]
