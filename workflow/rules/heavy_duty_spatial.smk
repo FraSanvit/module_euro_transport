@@ -72,10 +72,10 @@ rule download_heavy_duty_ghs_pop:
         zip=f"{SPATIAL_DIR}/raw/ghs_pop_{{epoch}}.zip",
     log:
         "<logs>/download_heavy_duty_ghs_pop_{epoch}.log",
-    conda:
-        "../envs/module.yaml"
     wildcard_constraints:
         epoch=r"\d{4}",
+    conda:
+        "../envs/module.yaml"
     params:
         url=lambda wc: HD["spatial"]["ghs_pop"]["url"].format(epoch=wc.epoch),
     message:
@@ -89,10 +89,10 @@ rule download_heavy_duty_ghs_nres:
         zip=f"{SPATIAL_DIR}/raw/ghs_built_nres_{{epoch}}.zip",
     log:
         "<logs>/download_heavy_duty_ghs_nres_{epoch}.log",
-    conda:
-        "../envs/module.yaml"
     wildcard_constraints:
         epoch=r"\d{4}",
+    conda:
+        "../envs/module.yaml"
     params:
         url=lambda wc: HD["spatial"]["ghs_built_nres"]["url"].format(epoch=wc.epoch),
     message:
@@ -110,10 +110,10 @@ rule prepare_heavy_duty_nres:
         population=f"{SPATIAL_DIR}/non_residential_built_{{epoch}}.tif",
     log:
         "<logs>/prepare_heavy_duty_nres_{epoch}.log",
-    conda:
-        "../envs/module.yaml"
     wildcard_constraints:
         epoch=r"\d{4}",
+    conda:
+        "../envs/module.yaml"
     message:
         "Non-residential built-up surface on the allocation grid, epoch {wildcards.epoch}."
     script:
@@ -148,10 +148,10 @@ rule prepare_heavy_duty_population:
         population=f"{SPATIAL_DIR}/population_{{epoch}}.tif",
     log:
         "<logs>/prepare_heavy_duty_population_{epoch}.log",
-    conda:
-        "../envs/module.yaml"
     wildcard_constraints:
         epoch=r"\d{4}",
+    conda:
+        "../envs/module.yaml"
     message:
         "Population on the allocation grid, GHS-POP epoch {wildcards.epoch}."
     script:
@@ -163,10 +163,10 @@ rule download_heavy_duty_nuts3:
         nuts=f"{SPATIAL_DIR}/raw/nuts3_{{version}}.geojson",
     log:
         "<logs>/download_heavy_duty_nuts3_{version}.log",
-    conda:
-        "../envs/module.yaml"
     wildcard_constraints:
         version=r"\d{4}",
+    conda:
+        "../envs/module.yaml"
     params:
         url=lambda wc: HD["spatial"]["nuts3"]["url"].format(version=wc.version),
     message:
@@ -268,10 +268,10 @@ rule allocate_heavy_duty_vkm:
         report="<results>/heavy_duty/{year}/allocation_report.parquet",
     log:
         "<logs>/allocate_heavy_duty_vkm_{year}.log",
-    conda:
-        "../envs/module.yaml"
     wildcard_constraints:
         year=r"\d{4}",
+    conda:
+        "../envs/module.yaml"
     params:
         epochs=short_haul_epochs(),
         versions=HD["spatial"]["nuts3"]["versions"],
@@ -305,3 +305,71 @@ rule aggregate_heavy_duty_vkm:
         "Heavy-duty vkm per shape of '{wildcards.shapes}', year and component."
     script:
         "../scripts/aggregate_heavy_duty_vkm.py"
+
+
+rule download_heavy_duty_osm:
+    output:
+        pbf=temp(f"{SPATIAL_DIR}/raw/osm/{{country}}.osm.pbf"),
+    log:
+        "<logs>/download_heavy_duty_osm_{country}.log",
+    wildcard_constraints:
+        country=r"[A-Z]{3}",
+    conda:
+        "../envs/module.yaml"
+    params:
+        url=lambda wc: HD["spatial"]["osm"]["url"].format(
+            region=HD["spatial"]["osm"]["regions"][wc.country]
+        ),
+    message:
+        "Download the Geofabrik OSM extract of {wildcards.country} (up to ~4 GB)."
+    shell:
+        'curl -sSfL --retry 5 --retry-delay 10 -o {output.pbf} "{params.url}" 2> {log}'
+
+
+def osm_highway_filter():
+    """osmium tags-filter expression for the configured road classes and their links."""
+    classes = config["heavy_duty"]["short_haul"]["network"]["classes"]
+    values = [v for c in classes for v in (c, f"{c}_link")]
+    return "w/highway=" + ",".join(values)
+
+
+rule filter_heavy_duty_osm:
+    input:
+        pbf=rules.download_heavy_duty_osm.output.pbf,
+    output:
+        pbf=f"{SPATIAL_DIR}/raw/osm/{{country}}_roads.osm.pbf",
+    log:
+        "<logs>/filter_heavy_duty_osm_{country}.log",
+    wildcard_constraints:
+        country=r"[A-Z]{3}",
+    conda:
+        "../envs/module.yaml"
+    params:
+        expression=osm_highway_filter(),
+    message:
+        "Keep the road classes of the network in the OSM extract of {wildcards.country}."
+    shell:
+        "osmium tags-filter --overwrite -o {output.pbf} {input.pbf} {params.expression} 2> {log}"
+
+
+rule prepare_heavy_duty_road_graph:
+    input:
+        pbf=rules.filter_heavy_duty_osm.output.pbf,
+        grid=rules.prepare_heavy_duty_grid.output.raster,
+        polygons=rules.prepare_heavy_duty_grid.output.polygons,
+    output:
+        edges=f"{SPATIAL_DIR}/roads/{{country}}_edges.parquet",
+        nodes=f"{SPATIAL_DIR}/roads/{{country}}_nodes.parquet",
+    log:
+        "<logs>/prepare_heavy_duty_road_graph_{country}.log",
+    wildcard_constraints:
+        country=r"[A-Z]{3}",
+    conda:
+        "../envs/module.yaml"
+    params:
+        classes=config["heavy_duty"]["short_haul"]["network"]["classes"],
+        min_component_km=HD["spatial"]["osm"]["min_component_km"],
+    message:
+        "Road graph of {wildcards.country}: OSM ways split at junctions, edges inside the country."
+    script:
+        "../scripts/prepare_heavy_duty_road_graph.py"

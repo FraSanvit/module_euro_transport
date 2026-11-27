@@ -1,0 +1,142 @@
+"""Road graph from OSM ways for the short-haul network allocation (MULTIYEAR_PLAN.md §6.10, H8c).
+
+Ways are split at every node shared with another way (and at their ends); each piece is an
+edge between two graph nodes, with its length, road class, one-way code and road number.
+"""
+
+import numpy as np
+import pandas as pd
+import scipy.sparse as sp
+from scipy.sparse.csgraph import connected_components
+
+ONEWAY_FORWARD = {"yes", "true", "1"}
+ONEWAY_BACKWARD = {"-1", "reverse"}
+ONEWAY_NO = {"no", "false", "0"}
+BLOCKED = {"no", "private"}
+HGV_ALLOWED = {"yes", "designated", "destination", "delivery", "permissive"}
+
+
+def road_class(highway: str | None, classes: list[str]) -> int:
+    """Index of the road class in `classes` (links count as their road); -1 if not kept."""
+    if not highway:
+        return -1
+    base = highway.removesuffix("_link")
+    return classes.index(base) if base in classes else -1
+
+
+def is_blocked(tags: dict) -> bool:
+    """True if heavy goods vehicles may not use the way."""
+    if tags.get("hgv") == "no":
+        return True
+    return tags.get("access") in BLOCKED and tags.get("hgv") not in HGV_ALLOWED
+
+
+def oneway_code(tags: dict) -> int:
+    """1 one-way along the way, -1 against it, 0 both ways (motorways and roundabouts one-way by default)."""
+    value = tags.get("oneway")
+    if value in ONEWAY_FORWARD:
+        return 1
+    if value in ONEWAY_BACKWARD:
+        return -1
+    if value in ONEWAY_NO:
+        return 0
+    if tags.get("highway") in {"motorway", "motorway_link"} or tags.get("junction") in {
+        "roundabout",
+        "circular",
+    }:
+        return 1
+    return 0
+
+
+def split_ways(
+    node_ids: np.ndarray, way_start: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Start and end positions (in the flat node array) of the pieces between shared nodes.
+
+    `node_ids` holds the nodes of all ways one after the other; `way_start` the position of
+    each way's first node. A way is cut at its ends and at every node that occurs more than
+    once in the whole array (junctions, and loops back onto itself).
+    """
+    n = len(node_ids)
+    way_of = np.zeros(n, dtype=np.int64)
+    way_of[way_start[1:]] = 1
+    way_of = np.cumsum(way_of)
+    way_end = np.append(way_start[1:], n) - 1
+    _, inverse, counts = np.unique(node_ids, return_inverse=True, return_counts=True)
+    cut = counts[inverse] > 1
+    cut[way_start] = True
+    cut[way_end] = True
+    pos = np.flatnonzero(cut)
+    same_way = way_of[pos[:-1]] == way_of[pos[1:]]
+    start, end = pos[:-1][same_way], pos[1:][same_way]
+    keep = end > start
+    return start[keep], end[keep]
+
+
+def piece_lengths(
+    x: np.ndarray,
+    y: np.ndarray,
+    way_start: np.ndarray,
+    start: np.ndarray,
+    end: np.ndarray,
+) -> np.ndarray:
+    """Length along the polyline of each piece [same unit as x, y]."""
+    step = np.hypot(np.diff(x), np.diff(y))
+    step[way_start[1:] - 1] = (
+        0.0  # no step from one way's last node to the next way's first
+    )
+    cum = np.concatenate([[0.0], np.cumsum(step)])
+    return cum[end] - cum[start]
+
+
+def build_edges(
+    node_ids: np.ndarray,
+    x: np.ndarray,
+    y: np.ndarray,
+    way_start: np.ndarray,
+    ways: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray, np.ndarray]:
+    """Edges (u, v, length, way attributes) and graph nodes (x, y) from the flat way arrays.
+
+    `ways` has one row per way (in order) with columns `cls`, `oneway`, `ref`. Returns the
+    edges, the nodes, and the start/end positions of each edge in the flat arrays (for its
+    geometry).
+    """
+    start, end = split_ways(node_ids, way_start)
+    way_of = np.searchsorted(way_start, start, side="right") - 1
+    ends = np.concatenate([node_ids[start], node_ids[end]])
+    graph_ids, inverse = np.unique(ends, return_inverse=True)
+    first = np.zeros(len(graph_ids), dtype=np.int64)
+    first[inverse] = np.concatenate([start, end])
+    edges = pd.DataFrame({
+        "u": inverse[: len(start)],
+        "v": inverse[len(start):],
+        "length_m": piece_lengths(x, y, way_start, start, end),
+        "cls": ways["cls"].to_numpy()[way_of],
+        "oneway": ways["oneway"].to_numpy()[way_of],
+        "ref": ways["ref"].to_numpy()[way_of],
+    })  # fmt: skip
+    nodes = pd.DataFrame({"osm_id": graph_ids, "x": x[first], "y": y[first]})
+    return edges, nodes, start, end
+
+
+def keep_in_country(
+    edges: pd.DataFrame, node_country: np.ndarray, country: int
+) -> np.ndarray:
+    """Mask of the edges with both ends in `country`."""
+    return (node_country[edges["u"].to_numpy()] == country) & (
+        node_country[edges["v"].to_numpy()] == country
+    )
+
+
+def small_components(edges: pd.DataFrame, n_nodes: int, min_km: float) -> np.ndarray:
+    """Mask of the edges in connected pieces of the network with less than `min_km` of road.
+
+    Isolated fragments (cut by the country border, roads on small islands, mapping gaps)
+    would trap walkers bouncing between two dead ends.
+    """
+    u, v = edges["u"].to_numpy(), edges["v"].to_numpy()
+    graph = sp.coo_matrix((np.ones(len(u)), (u, v)), shape=(n_nodes, n_nodes))
+    _, label = connected_components(graph, directed=False)
+    km = np.bincount(label[u], weights=edges["length_m"].to_numpy() / 1e3)
+    return km[label[u]] < min_km

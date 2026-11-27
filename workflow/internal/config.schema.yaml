@@ -66,6 +66,22 @@ properties:
             type: string
             enum: [population, non_residential_built]
             default: population
+          network:
+            type: object
+            additionalProperties: false
+            default: {}
+            properties:
+              classes:
+                description: >-
+                  OSM highway classes of the road network (their _link roads included),
+                  from the highest to the lowest.
+                type: array
+                items:
+                  type: string
+                  enum: [motorway, trunk, primary, secondary, tertiary, unclassified]
+                minItems: 1
+                uniqueItems: true
+                default: [motorway, trunk, primary, secondary, tertiary]
       grid:
         type: object
         additionalProperties: false

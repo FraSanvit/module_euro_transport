@@ -317,6 +317,53 @@ heavy_duty:
     ghs_built_nres:
       url: "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_BUILT_S_GLOBE_R2023A/GHS_BUILT_S_NRES_E{epoch}_GLOBE_R2023A_54009_1000/V1-0/GHS_BUILT_S_NRES_E{epoch}_GLOBE_R2023A_54009_1000_V1_0.zip"
       epochs: [2015, 2020, 2025]
+    # OSM road network for the short-haul network allocation (§6.10, H8c): Geofabrik
+    # extracts (ODbL; latest at download, date in the file header), filtered to the
+    # configured road classes. Extracts overlap at borders; edges are kept in the country
+    # holding both ends.
+    osm:
+      url: "https://download.geofabrik.de/europe/{region}-latest.osm.pbf"
+      # Connected pieces of a country's network with less road than this are dropped
+      # (fragments at the border, small islands): walkers would bounce between dead ends.
+      min_component_km: 10
+      regions:
+        ALB: albania
+        AUT: austria
+        BEL: belgium
+        BGR: bulgaria
+        BIH: bosnia-herzegovina
+        CHE: switzerland
+        CYP: cyprus
+        CZE: czech-republic
+        DEU: germany
+        DNK: denmark
+        ESP: spain
+        EST: estonia
+        FIN: finland
+        FRA: france
+        GBR: united-kingdom
+        GRC: greece
+        HRV: croatia
+        HUN: hungary
+        IRL: ireland-and-northern-ireland
+        ISL: iceland
+        ITA: italy
+        LTU: lithuania
+        LUX: luxembourg
+        LVA: latvia
+        MKD: macedonia
+        MLT: malta
+        MNE: montenegro
+        NLD: netherlands
+        NOR: norway
+        POL: poland
+        PRT: portugal
+        ROU: romania
+        SRB: serbia
+        SVK: slovakia
+        SVN: slovenia
+        SWE: sweden
+        XKX: kosovo
     carved:
       XKX:
         parent: SRB
