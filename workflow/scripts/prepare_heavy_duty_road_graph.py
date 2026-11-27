@@ -13,7 +13,7 @@ import numpy as np
 import osmium
 import pandas as pd
 import shapely
-from _raster import read_raster
+from _raster import fill_sea, read_raster
 from _road_graph import (
     build_edges,
     is_blocked,
@@ -73,6 +73,7 @@ def main(
     country: str,
     classes: list[str],
     min_component_km: float,
+    sea_fill_km: float,
     edges_path,
     nodes_path,
 ):
@@ -89,8 +90,10 @@ def main(
         profile["transform"],
         country_ids.shape,
     )
+    # Nodes on bridges, causeways and islets in sea cells: country of the nearest land cell.
+    land = fill_sea(country_ids, sea_fill_km * 1e3 / abs(profile["transform"].a))
     node_country = np.where(
-        row >= 0, country_ids[np.maximum(row, 0), np.maximum(col, 0)], -1
+        row >= 0, land[np.maximum(row, 0), np.maximum(col, 0)], -1
     )
     index = gpd.read_parquet(polygons_path)["country_id"].tolist().index(country)
     keep = keep_in_country(edges, node_country, index)
@@ -142,6 +145,7 @@ if __name__ == "__main__":
         country=snakemake.wildcards.country,  # noqa: F821
         classes=snakemake.params.classes,  # noqa: F821
         min_component_km=snakemake.params.min_component_km,  # noqa: F821
+        sea_fill_km=snakemake.params.sea_fill_km,  # noqa: F821
         edges_path=snakemake.output.edges,  # noqa: F821
         nodes_path=snakemake.output.nodes,  # noqa: F821
     )

@@ -189,3 +189,12 @@ def test_population_to_grid_conserves_mass(tmp_path):
     out = to_grid(str(tmp_path / "src.tif"), profile, split=2)
     assert out.sum() == pytest.approx(source.sum())
     assert out[0, 0] == pytest.approx(source[0, 0] / 4)  # a quarter of the corner cell
+
+
+def test_fill_sea_gives_sea_cells_the_nearest_country_within_reach():
+    from _raster import fill_sea
+
+    ids = np.array([[0, NODATA_ID, NODATA_ID, NODATA_ID, 1]])
+    assert fill_sea(ids, 1).tolist() == [[0, 0, NODATA_ID, 1, 1]]
+    assert fill_sea(ids, 5)[0, 2] in (0, 1)
+    assert (fill_sea(np.full((2, 2), NODATA_ID), 3) == NODATA_ID).all()

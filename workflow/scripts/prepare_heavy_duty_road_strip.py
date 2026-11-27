@@ -15,7 +15,7 @@ from pathlib import Path
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from _raster import read_raster
+from _raster import fill_sea, read_raster
 from _road_graph import build_edges, strip_graph
 from prepare_heavy_duty_etisplus_keys import cell_index
 from prepare_heavy_duty_road_graph import read_ways
@@ -46,11 +46,12 @@ def neighbour_ways(country: str, polygons: gpd.GeoDataFrame, neighbour_pbfs: dic
     return parts
 
 
-def main(edges_path, nodes_path, grid_path, polygons_path, country, neighbour_pbfs: dict, classes, strip_km, out_edges, out_nodes):
+def main(edges_path, nodes_path, grid_path, polygons_path, country, neighbour_pbfs: dict, classes, strip_km, out_edges, out_nodes, sea_fill_km: float = 10.0):
     """Write the country's routing graph."""
     home_edges = pd.read_parquet(edges_path)
     home_nodes = pd.read_parquet(nodes_path)
     country_ids, profile = read_raster(grid_path)
+    country_ids = fill_sea(country_ids, sea_fill_km * 1e3 / abs(profile["transform"].a))  # bridges, causeways, islets
     polygons = gpd.read_parquet(polygons_path)
     names = polygons["country_id"].tolist()
     zone = strip_zone(country_ids, names.index(country), [names.index(n) for n in neighbour_pbfs], strip_km * 1e3, abs(profile["transform"].a))
@@ -90,4 +91,5 @@ if __name__ == "__main__":
         strip_km=snakemake.params.strip_km,  # noqa: F821
         out_edges=snakemake.output.edges,  # noqa: F821
         out_nodes=snakemake.output.nodes,  # noqa: F821
+        sea_fill_km=snakemake.params.sea_fill_km,  # noqa: F821
     )

@@ -53,3 +53,20 @@ def cell_centres(transform, shape):
     cols = transform.c + transform.a * (np.arange(shape[1]) + 0.5)
     rows = transform.f + transform.e * (np.arange(shape[0]) + 0.5)
     return cols, rows
+
+
+def fill_sea(ids: np.ndarray, max_cells: float) -> np.ndarray:
+    """Copy of an id raster where NODATA cells take the id of the nearest cell with one.
+
+    Only within `max_cells` (Euclidean, in cells); farther cells stay NODATA. Used to place
+    road nodes on bridges, causeways and islets that fall in sea cells.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    sea = ids == NODATA_ID
+    if not sea.any() or sea.all():
+        return ids.copy()
+    distance, (rows, cols) = distance_transform_edt(sea, return_indices=True)
+    out = ids[rows, cols]
+    out[sea & (distance > max_cells)] = NODATA_ID
+    return out
