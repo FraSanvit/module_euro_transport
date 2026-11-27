@@ -103,3 +103,10 @@ def test_small_components_flags_short_isolated_pieces():
     )
     assert small_components(edges, 5, min_km=10).tolist() == [False, False, True]
     assert small_components(edges, 5, min_km=20).tolist() == [True, True, True]
+
+
+def test_split_ways_cuts_at_extra_nodes():
+    # One way 1-2-3-4: cut at node 3 only when asked (e.g. a junction of the German graph).
+    node_ids = np.array([1, 2, 3, 4])
+    start, end = split_ways(node_ids, np.array([0]), extra_cuts=np.array([3, 99]))
+    assert list(zip(start.tolist(), end.tolist(), strict=True)) == [(0, 2), (2, 3)]

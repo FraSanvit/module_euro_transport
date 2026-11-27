@@ -49,13 +49,14 @@ def oneway_code(tags: dict) -> int:
 
 
 def split_ways(
-    node_ids: np.ndarray, way_start: np.ndarray
+    node_ids: np.ndarray, way_start: np.ndarray, extra_cuts: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
     """Start and end positions (in the flat node array) of the pieces between shared nodes.
 
     `node_ids` holds the nodes of all ways one after the other; `way_start` the position of
-    each way's first node. A way is cut at its ends and at every node that occurs more than
-    once in the whole array (junctions, and loops back onto itself).
+    each way's first node. A way is cut at its ends, at every node that occurs more than
+    once in the whole array (junctions, and loops back onto itself), and at `extra_cuts`
+    (node IDs, e.g. the junctions of another graph to connect to).
     """
     n = len(node_ids)
     way_of = np.zeros(n, dtype=np.int64)
@@ -64,6 +65,8 @@ def split_ways(
     way_end = np.append(way_start[1:], n) - 1
     _, inverse, counts = np.unique(node_ids, return_inverse=True, return_counts=True)
     cut = counts[inverse] > 1
+    if extra_cuts is not None:
+        cut |= np.isin(node_ids, extra_cuts)
     cut[way_start] = True
     cut[way_end] = True
     pos = np.flatnonzero(cut)
@@ -95,6 +98,7 @@ def build_edges(
     y: np.ndarray,
     way_start: np.ndarray,
     ways: pd.DataFrame,
+    extra_cuts: np.ndarray | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray, np.ndarray]:
     """Edges (u, v, length, way attributes) and graph nodes (x, y) from the flat way arrays.
 
@@ -102,7 +106,7 @@ def build_edges(
     edges, the nodes, and the start/end positions of each edge in the flat arrays (for its
     geometry).
     """
-    start, end = split_ways(node_ids, way_start)
+    start, end = split_ways(node_ids, way_start, extra_cuts)
     way_of = np.searchsorted(way_start, start, side="right") - 1
     ends = np.concatenate([node_ids[start], node_ids[end]])
     graph_ids, inverse = np.unique(ends, return_inverse=True)
