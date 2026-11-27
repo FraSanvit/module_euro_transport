@@ -373,3 +373,129 @@ rule prepare_heavy_duty_road_graph:
         "Road graph of {wildcards.country}: OSM ways split at junctions, edges inside the country."
     script:
         "../scripts/prepare_heavy_duty_road_graph.py"
+
+
+def road_neighbours(country):
+    """Land neighbours of a country that are in the processed scope."""
+    return [
+        n
+        for n in HD["spatial"]["osm"]["road_neighbours"].get(country, [])
+        if n in hd_countries()
+    ]
+
+
+def road_strip_inputs(wildcards):
+    """Filtered OSM extracts of the country's land neighbours."""
+    return {
+        f"pbf_{n}": f"{SPATIAL_DIR}/raw/osm/{n}_roads.osm.pbf"
+        for n in road_neighbours(wildcards.country)
+    }
+
+
+rule prepare_heavy_duty_road_strip:
+    input:
+        unpack(road_strip_inputs),
+        edges=rules.prepare_heavy_duty_road_graph.output.edges,
+        nodes=rules.prepare_heavy_duty_road_graph.output.nodes,
+        grid=rules.prepare_heavy_duty_grid.output.raster,
+        polygons=rules.prepare_heavy_duty_grid.output.polygons,
+    output:
+        edges=f"{SPATIAL_DIR}/roads/{{country}}_strip_edges.parquet",
+        nodes=f"{SPATIAL_DIR}/roads/{{country}}_strip_nodes.parquet",
+    log:
+        "<logs>/prepare_heavy_duty_road_strip_{country}.log",
+    wildcard_constraints:
+        country=r"[A-Z]{3}",
+    conda:
+        "../envs/module.yaml"
+    params:
+        neighbours=lambda wc: road_neighbours(wc.country),
+        classes=config["heavy_duty"]["short_haul"]["network"]["classes"],
+        strip_km=HD["spatial"]["osm"]["strip_km"],
+    message:
+        "Routing graph of {wildcards.country}: its roads + a strip of its land neighbours."
+    script:
+        "../scripts/prepare_heavy_duty_road_strip.py"
+
+
+rule split_etisplus_country_segments:
+    input:
+        od_flows=f"{HD_DIR}/etisplus/od_flows.csv",
+        regions=f"{HD_DIR}/etisplus/regions.csv",
+        edges=f"{HD_DIR}/etisplus/edges.csv",
+        nodes=f"{HD_DIR}/etisplus/nodes.csv",
+        grid=rules.prepare_heavy_duty_grid.output.raster,
+        polygons=rules.prepare_heavy_duty_grid.output.polygons,
+    output:
+        segments=f"{HD_DIR}/etisplus_country_segments.parquet",
+        crossings=f"{HD_DIR}/etisplus_country_crossings.parquet",
+    log:
+        "<logs>/split_etisplus_country_segments.log",
+    conda:
+        "../envs/module.yaml"
+    params:
+        codes=HD["country_codes"],
+        flow_column=HD["etisplus"]["flow_column"],
+        chunk_rows=HD["etisplus"]["chunk_rows"],
+    message:
+        "ETISplus routes cut into their parts inside each country (one pass, about 10 minutes)."
+    script:
+        "../scripts/split_etisplus_country_segments.py"
+
+
+rule route_heavy_duty_network:
+    input:
+        **spatial_inputs(),
+        edges=rules.prepare_heavy_duty_road_graph.output.edges,
+        nodes=rules.prepare_heavy_duty_road_graph.output.nodes,
+        strip_edges=rules.prepare_heavy_duty_road_strip.output.edges,
+        strip_nodes=rules.prepare_heavy_duty_road_strip.output.nodes,
+        segments=rules.split_etisplus_country_segments.output.segments,
+        crossings=rules.split_etisplus_country_segments.output.crossings,
+        regions=f"{HD_DIR}/etisplus/regions.csv",
+        etis_nodes=f"{HD_DIR}/etisplus/nodes.csv",
+    output:
+        vkm=f"{SPATIAL_DIR}/roads/{{country}}_long_haul_vkm.parquet",
+    log:
+        "<logs>/route_heavy_duty_network_{country}.log",
+    wildcard_constraints:
+        country=r"[A-Z]{3}",
+    conda:
+        "../envs/module.yaml"
+    params:
+        epochs=short_haul_epochs(),
+        versions=HD["spatial"]["nuts3"]["versions"],
+        codes=HD["country_codes"],
+        reference_year=config["heavy_duty"]["reference_year"],
+        routing=HD["spatial"]["routing"],
+    message:
+        "Long-haul and international truck-km of {wildcards.country}: ETISplus segments routed on its roads."
+    script:
+        "../scripts/route_heavy_duty_network.py"
+
+
+rule walk_heavy_duty_short_haul:
+    input:
+        **spatial_inputs(),
+        edges=rules.prepare_heavy_duty_road_graph.output.edges,
+        nodes=rules.prepare_heavy_duty_road_graph.output.nodes,
+        distance_classes=f"{HD_DIR}/eurostat/road_go_ta_dc.csv",
+    output:
+        vkm=f"{SPATIAL_DIR}/roads/{{country}}_short_haul_vkm.parquet",
+    log:
+        "<logs>/walk_heavy_duty_short_haul_{country}.log",
+    wildcard_constraints:
+        country=r"[A-Z]{3}",
+    conda:
+        "../envs/module.yaml"
+    params:
+        epochs=short_haul_epochs(),
+        versions=HD["spatial"]["nuts3"]["versions"],
+        codes=HD["country_codes"],
+        reference_year=config["heavy_duty"]["reference_year"],
+        walk=HD["spatial"]["walk"],
+        snap_km=HD["spatial"]["routing"]["snap_km"],
+    message:
+        "Short-haul truck-km of {wildcards.country} on its roads by the random walk."
+    script:
+        "../scripts/walk_heavy_duty_short_haul.py"

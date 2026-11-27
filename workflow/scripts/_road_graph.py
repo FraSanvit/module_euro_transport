@@ -146,3 +146,46 @@ def small_components(edges: pd.DataFrame, n_nodes: int, min_km: float) -> np.nda
     _, label = connected_components(graph, directed=False)
     km = np.bincount(label[u], weights=edges["length_m"].to_numpy() / 1e3)
     return km[label[u]] < min_km
+
+
+def strip_graph(
+    home_edges: pd.DataFrame,
+    home_nodes: pd.DataFrame,
+    nb_edges: pd.DataFrame,
+    nb_nodes: pd.DataFrame,
+    nb_zone: np.ndarray,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """A country's graph joined with the roads of a strip of its neighbours.
+
+    `home_edges`/`home_nodes`: the country's graph (nodes with `osm_id, x, y`).
+    `nb_edges`/`nb_nodes`: edges built from the neighbours' ways, cut also at the home
+    graph's nodes (`build_edges(..., extra_cuts=home osm ids)`), with `nb_zone` per
+    neighbour node: 1 in the country, 2 in the strip, 0 elsewhere. Kept: neighbour edges
+    with both ends in the country or the strip, not both in the country, and whose ends in
+    the country are home graph nodes (so border roads join home junctions).
+    Returns edges (u, v, length_m, cls, toll, home_edge = row in `home_edges` or -1) and
+    nodes (osm_id, x, y, zone 1 home / 2 strip).
+    """
+    home_ids = home_nodes["osm_id"].to_numpy()
+    is_home = np.isin(nb_nodes["osm_id"].to_numpy(), home_ids)
+    u, v = nb_edges["u"].to_numpy(), nb_edges["v"].to_numpy()
+    zu, zv = nb_zone[u], nb_zone[v]
+    keep = (zu > 0) & (zv > 0) & ~((zu == 1) & (zv == 1)) & ((zu != 1) | is_home[u]) & ((zv != 1) | is_home[v])
+    nb = nb_edges[keep]
+    nb_ids = nb_nodes["osm_id"].to_numpy()
+    strip_ids = np.setdiff1d(np.unique(nb_ids[np.r_[nb["u"].to_numpy(), nb["v"].to_numpy()]]), home_ids)
+    all_ids = np.r_[home_ids, strip_ids]
+    pos = pd.Series(np.arange(len(all_ids)), index=all_ids)
+    xy = pd.concat([home_nodes[["osm_id", "x", "y"]], nb_nodes[["osm_id", "x", "y"]]]).drop_duplicates("osm_id").set_index("osm_id")
+    nodes = xy.loc[all_ids].reset_index()
+    nodes["zone"] = np.r_[np.ones(len(home_ids), int), np.full(len(strip_ids), 2)]
+
+    def table(e, ids, home_edge):
+        return pd.DataFrame({
+            "u": pos[ids[e["u"].to_numpy()]].to_numpy(), "v": pos[ids[e["v"].to_numpy()]].to_numpy(),
+            "length_m": e["length_m"].to_numpy(), "cls": e["cls"].to_numpy(),
+            "toll": e["toll"].to_numpy(dtype=bool) if "toll" in e else np.zeros(len(e), bool), "home_edge": home_edge,
+        })  # fmt: skip
+
+    edges = pd.concat([table(home_edges, home_ids, np.arange(len(home_edges))), table(nb, nb_ids, -1)], ignore_index=True)
+    return edges, nodes

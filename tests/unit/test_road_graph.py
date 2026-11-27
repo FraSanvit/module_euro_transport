@@ -11,6 +11,7 @@ from _road_graph import (
     road_class,
     small_components,
     split_ways,
+    strip_graph,
 )
 
 CLASSES = ["motorway", "trunk", "primary", "secondary", "tertiary"]
@@ -110,3 +111,18 @@ def test_split_ways_cuts_at_extra_nodes():
     node_ids = np.array([1, 2, 3, 4])
     start, end = split_ways(node_ids, np.array([0]), extra_cuts=np.array([3, 99]))
     assert list(zip(start.tolist(), end.tolist(), strict=True)) == [(0, 2), (2, 3)]
+
+
+def test_strip_graph_joins_border_roads_to_home_junctions():
+    # Home: nodes 10-11-12 (osm ids). Neighbour extract: a road 12-20 crossing the border
+    # (20 in the strip), 20-21 in the strip, 21-22 beyond the strip, and 10-11 (home again).
+    home_nodes = pd.DataFrame({"osm_id": [10, 11, 12], "x": [0.0, 1.0, 2.0], "y": 0.0})
+    home_edges = pd.DataFrame({"u": [0, 1], "v": [1, 2], "length_m": 1000.0, "cls": 0})
+    nb_nodes = pd.DataFrame({"osm_id": [12, 20, 21, 22, 10, 11], "x": [2.0, 3.0, 4.0, 9.0, 0.0, 1.0], "y": 0.0})
+    nb_edges = pd.DataFrame({"u": [0, 1, 2, 4], "v": [1, 2, 3, 5], "length_m": 500.0, "cls": 2, "toll": [False, True, False, False]})
+    zone = np.array([1, 2, 2, 0, 1, 1])
+    edges, nodes = strip_graph(home_edges, home_nodes, nb_edges, nb_nodes, zone)
+    assert nodes["osm_id"].tolist() == [10, 11, 12, 20, 21] and nodes["zone"].tolist() == [1, 1, 1, 2, 2]
+    assert edges["home_edge"].tolist() == [0, 1, -1, -1]  # 12-20 and 20-21 added; 21-22 and 10-11 not
+    assert edges[["u", "v"]].to_numpy().tolist()[2:] == [[2, 3], [3, 4]]
+    assert edges["toll"].tolist() == [False, False, False, True]
