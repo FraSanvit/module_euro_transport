@@ -481,6 +481,26 @@ heavy_duty:
   cabotage_zero: [ALB, BIH, MKD, MNE, SRB, XKX, ISL]
   # No land borders: no international traffic.
   islands: [ISL, CYP, MLT]
+  # Odometer-based vehicle-km of a country's registered heavy fleet (trucks > 3.5 t, rigid
+  # and road tractors, at home and abroad), where the road freight survey misses a large
+  # part of it. The survey's national vkm are scaled so the fleet total matches (config
+  # heavy_duty.domestic.fleet_mileage_correction; MULTIYEAR_PLAN.md §6.4).
+  fleet_mileage:
+    ITA:
+      # The ISTAT survey excludes trucks older than 11 years (and payloads under 3.5 t):
+      # it covers ~half of the fleet's km (survey + estimated empty ~11 bn vkm against
+      # 21.5 bn in 2021). Both files from the 2023 edition (same method); "Tav 1".
+      source: "ISTAT, Le percorrenze dei veicoli stradali circolanti (2023 edition)"
+      sheet: "Tav 1"
+      rows: ["Veicoli commerciali pesanti", "Trattori stradali"]
+      unit: 1000  # thousand vkm
+      files:
+        2021:
+          url: "https://www.istat.it/wp-content/uploads/2026/09/Allegato-statistico_Le-percorrenze-dei-veicoli-stradali-circolanti-2021.xlsx"
+          sha256: d8c761b3b213525e9ef67f695e5382c41d296907ccfb86495abaf0b6a2bd3e27
+        2023:
+          url: "https://www.istat.it/wp-content/uploads/2026/09/Allegato-statistico_Le-percorrenze-dei-veicoli-stradali-circolanti-2023.xlsx"
+          sha256: ae97de6525a19fc6d2e3d1b898ecca55ce6423d9ed2ddb77756eeea900ea90af
   # Survey values treated as missing (logged): own hauliers' national (domestic) and
   # international activity.
   exclude:

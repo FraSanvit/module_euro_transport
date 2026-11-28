@@ -140,8 +140,40 @@ rule prepare_heavy_duty_network:
         "../scripts/prepare_heavy_duty_network.py"
 
 
+def fleet_mileage_countries():
+    """Countries whose survey national vkm are scaled to their fleet's odometer km."""
+    if not config["heavy_duty"]["domestic"]["fleet_mileage_correction"]:
+        return []
+    return [c for c in hd_countries() if c in HD["fleet_mileage"]]
+
+
+def fleet_mileage_inputs():
+    return {
+        f"fleet_{c}_{y}": f"{HD_DIR}/fleet_mileage/{c}_{y}.xlsx"
+        for c in fleet_mileage_countries()
+        for y in HD["fleet_mileage"][c]["files"]
+    }
+
+
+rule download_heavy_duty_fleet_mileage:
+    output:
+        xlsx=f"{HD_DIR}/fleet_mileage/{{country}}_{{year}}.xlsx",
+    log:
+        "<logs>/download_heavy_duty_fleet_mileage_{country}_{year}.log",
+    wildcard_constraints:
+        country="[A-Z]{3}",
+        year=r"\d{4}",
+    params:
+        url=lambda wc: HD["fleet_mileage"][wc.country]["files"][int(wc.year)]["url"],
+    message:
+        "Download the odometer-based vkm of {wildcards.country}'s registered heavy fleet for {wildcards.year}."
+    shell:
+        'curl -sSfL --retry 5 --retry-delay 10 -o {output.xlsx} "{params.url}" 2> {log}'
+
+
 rule prepare_heavy_duty_statistics:
     input:
+        unpack(lambda wc: fleet_mileage_inputs()),
         tott=f"{HD_DIR}/eurostat/road_go_ta_tott.csv",
         dc=f"{HD_DIR}/eurostat/road_go_ta_dc.csv",
         hac=f"{HD_DIR}/eurostat/road_go_ca_hac.csv",
@@ -168,6 +200,9 @@ rule prepare_heavy_duty_statistics:
         correct_coverage=config["heavy_duty"]["international"][
             "reporter_coverage_correction"
         ],
+        fleet_settings=lambda wc: {
+            c: HD["fleet_mileage"][c] for c in fleet_mileage_countries()
+        },
     message:
         "Heavy-duty statistics per country and year from Eurostat road freight tables."
     script:

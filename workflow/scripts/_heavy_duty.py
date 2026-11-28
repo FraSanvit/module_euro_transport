@@ -443,6 +443,68 @@ def apply_exclusions(stats: pd.DataFrame, exclude: dict, codes: dict) -> pd.Data
     return stats
 
 
+def fleet_mileage_factor(stats: pd.DataFrame, fleet: pd.DataFrame) -> pd.DataFrame:
+    """Factor on own hauliers' national vkm so the registered fleet matches its odometer km (§6.4).
+
+    `fleet` has `geo, year, fleet_vkm`: all km of the country's registered trucks
+    > 3.5 t (rigid and tractors), at home and abroad, from periodic-inspection odometer
+    readings. In those years factor = (fleet_vkm - LINTL - EINTL - CAB_OUT_VKM) /
+    (LNAT + ENAT): the trucks the survey misses (e.g. ITA: older than 11 years, payload
+    under 3.5 t) are taken to drive national transport. Other years: linear
+    interpolation, held constant before the first and after the last observed year.
+    Returns `geo, year, fleet_vkm, fleet_factor` for each `geo` of `fleet` and every
+    year of `stats`.
+    """
+    rows = []
+    st = stats.set_index(["geo", "year"])
+    for geo, obs in fleet.groupby("geo"):
+        years = sorted(stats.loc[stats["geo"] == geo, "year"].unique())
+        observed = {}
+        for _, row in obs.iterrows():
+            key = (geo, int(row["year"]))
+            if key not in st.index:
+                LOGGER.warning("%s %d: fleet km given but no survey statistics; ignored.", *key)
+                continue
+            s = st.loc[key]
+            own_int = s[["LINTL", "EINTL", "CAB_OUT_VKM"]].fillna(0.0).sum()
+            factor = (row["fleet_vkm"] - own_int) / (s["LNAT"] + s["ENAT"])
+            if not np.isfinite(factor):
+                LOGGER.warning("%s %d: no national transport statistic; fleet km ignored.", *key)
+                continue
+            if factor < 1:
+                LOGGER.warning("%s %d: fleet km below the survey (factor %.2f).", *key, factor)
+            observed[key[1]] = factor
+            LOGGER.info(
+                "%s %d: fleet %.4g vkm, survey national %.4g + own international %.4g vkm; "
+                "national scaled x%.3f.",
+                geo, key[1], row["fleet_vkm"], s["LNAT"] + s["ENAT"], own_int, factor,
+            )  # fmt: skip
+        if not observed:
+            continue
+        known = sorted(observed)
+        factors = np.interp(years, known, [observed[y] for y in known])
+        fleet_vkm = obs.set_index("year")["fleet_vkm"]
+        rows += [
+            {"geo": geo, "year": y, "fleet_vkm": fleet_vkm.get(y, np.nan), "fleet_factor": f}
+            for y, f in zip(years, factors, strict=True)
+        ]
+    return pd.DataFrame(rows, columns=["geo", "year", "fleet_vkm", "fleet_factor"])
+
+
+def apply_fleet_mileage(stats: pd.DataFrame, factors: pd.DataFrame) -> pd.DataFrame:
+    """Scale LNAT and ENAT by `fleet_factor` (`fleet_mileage_factor`); adds `fleet_vkm, fleet_factor`.
+
+    The short-trip share alpha_E and the empty/laden ratio are shares and stay as they are.
+    """
+    out = stats.drop(columns=["fleet_vkm", "fleet_factor"], errors="ignore").merge(
+        factors, on=["geo", "year"], how="left"
+    )
+    scale = out["fleet_factor"].fillna(1.0)
+    for column in ["LNAT", "ENAT"]:
+        out[column] = out[column] * scale
+    return out
+
+
 # ----------------------------------------------------------------------------- levels
 
 
@@ -571,8 +633,15 @@ def annual_levels(
     zero_nat, zero_intl = marker("empty_zero_nat"), marker("empty_zero_intl")
     linked = marker("alpha_E_linked")
     est_nat, est_intl = marker("empty_est_nat"), marker("empty_est_intl")
+    fleet = (
+        out["fleet_factor"].notna().to_numpy()
+        if "fleet_factor" in out
+        else np.zeros(len(out), dtype=bool)
+    )
     cal_flags = c["calibration_flags"].astype(str).to_numpy()
     for i in range(len(out)):
+        if fleet[i]:
+            flags[i].append("fleet_mileage_scaled")
         if linked[i]:
             flags[i].append("alpha_E_linked")
         if est_nat[i] or (est_intl[i] and geo[i] not in islands):

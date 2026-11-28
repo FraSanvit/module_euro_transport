@@ -122,6 +122,19 @@ properties:
               - {type: string, enum: [host_national]}
               - {type: number, minimum: 0, maximum: 1}
             default: host_national
+      domestic:
+        type: object
+        additionalProperties: false
+        default: {}
+        properties:
+          fleet_mileage_correction:
+            description: >-
+              Scale the survey's national vkm so the country's registered heavy fleet
+              matches its odometer-based vehicle-km, for the countries listed in the
+              internal settings (fleet_mileage; ITA: ISTAT, whose survey excludes trucks
+              older than 11 years).
+            type: boolean
+            default: true
       international:
         type: object
         additionalProperties: false

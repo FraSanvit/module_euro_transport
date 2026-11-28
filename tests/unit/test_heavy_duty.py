@@ -8,11 +8,13 @@ import pytest
 from _heavy_duty import (
     annual_levels,
     apply_exclusions,
+    apply_fleet_mileage,
     cabotage_load_factor,
     cabotage_vkm,
     calibrate,
     domestic_level,
     estimate_missing_empty,
+    fleet_mileage_factor,
     international_index,
     laden_trip_length,
     link_distance_class_break,
@@ -326,3 +328,43 @@ def test_long_haul_share_follows_distance_classes_each_year():
     assert np.isnan(lv.loc[("BB", 2020), "L_long"])  # alpha_E missing: split left to the fill step
     assert lv.loc[("BB", 2020), "L_dom"] == pytest.approx(110)
     assert "long_short_split_missing" in lv.loc[("BB", 2020), "flags"]
+
+
+def fleet_stats():
+    """Survey statistics of one country over four years (vkm)."""
+    return pd.DataFrame({"geo": "IT", "year": [2019, 2021, 2022, 2023], "LNAT": [80.0, 80.0, 80.0, 90.0],
+                         "ENAT": 20.0, "LINTL": 8.0, "EINTL": 2.0, "CAB_OUT_VKM": [0.0, 0.0, 0.0, np.nan]})  # fmt: skip
+
+
+def test_fleet_mileage_factor_assigns_the_gap_to_national_transport():
+    """Factor = (fleet - own international) / national; interpolated between, constant outside."""
+    fleet = pd.DataFrame({"geo": "IT", "year": [2021, 2023], "fleet_vkm": [210.0, 230.0]})
+    f = fleet_mileage_factor(fleet_stats(), fleet).set_index("year")
+    assert f.loc[2021, "fleet_factor"] == pytest.approx(2.0)  # (210 - 10) / 100
+    assert f.loc[2023, "fleet_factor"] == pytest.approx(2.0)  # (230 - 10) / 110, missing CAB_OUT as 0
+    assert f.loc[2019, "fleet_factor"] == pytest.approx(2.0)  # held constant before 2021
+    assert np.isnan(f.loc[2019, "fleet_vkm"])
+    f = fleet_mileage_factor(fleet_stats(), fleet.assign(fleet_vkm=[210.0, 340.0])).set_index("year")
+    assert f.loc[2022, "fleet_factor"] == pytest.approx((2.0 + 3.0) / 2)
+
+
+def test_apply_fleet_mileage_scales_national_only():
+    """LNAT and ENAT scaled; international and other countries untouched."""
+    stats = pd.concat([fleet_stats(), fleet_stats().assign(geo="FR")], ignore_index=True)
+    fleet = pd.DataFrame({"geo": "IT", "year": [2021], "fleet_vkm": [210.0]})
+    out = apply_fleet_mileage(stats, fleet_mileage_factor(stats, fleet)).set_index(["geo", "year"])
+    assert out.loc[("IT", 2019), "LNAT"] == pytest.approx(160.0)
+    assert out.loc[("IT", 2019), "ENAT"] == pytest.approx(40.0)
+    assert out.loc[("IT", 2019), "LINTL"] == 8.0
+    assert out.loc[("FR", 2019), "LNAT"] == 80.0
+    assert np.isnan(out.loc[("FR", 2019), "fleet_factor"])
+
+
+def test_annual_levels_flag_fleet_scaled_years():
+    """Years with a fleet factor are flagged."""
+    stats, network, totals, toll = chain_inputs()
+    stats["fleet_factor"] = np.where(stats["geo"] == "AA", 1.5, np.nan)
+    cal = calibrate(stats, network, totals, toll, T0, 1.0, ["BB"], ["DE"])
+    lv = annual_levels(stats, cal, totals, toll, [T0, 2020], ["BB"], ["DE"]).set_index(["geo", "year"])
+    assert "fleet_mileage_scaled" in lv.loc[("AA", 2020), "flags"]
+    assert "fleet_mileage_scaled" not in lv.loc[("BB", 2020), "flags"]

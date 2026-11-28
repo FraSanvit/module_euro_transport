@@ -19,4 +19,5 @@ heavy_duty:
   allocation: {network: osm}
   grid: {resolution_m: 1000}
   cabotage: {include: true, empty_share: host_national}
+  domestic: {fleet_mileage_correction: true}
   international: {reporter_coverage_correction: true}
