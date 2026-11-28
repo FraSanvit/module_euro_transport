@@ -11,6 +11,9 @@ min_version("9.19")
 pathvars:
     # User resources
     user_shapes="<resources>/user/{shapes}/shapes.parquet",
+    # Optional validation data (diagnostics only): traffic counts and vkm by road group.
+    user_counts="<resources>/user/validation/{country}/counts.parquet",
+    user_road_vkm="<resources>/user/validation/{country}/road_vkm.csv",
 
 
 # Load the example configuration. This will be overridden by users.

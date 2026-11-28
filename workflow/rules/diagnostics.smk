@@ -64,3 +64,30 @@ rule plot_heavy_duty_allocation:
         "Summary figure of the heavy-duty allocation in {wildcards.year}: levels, road network, keys, results per '{wildcards.shapes}' shape."
     script:
         "../scripts/plot_heavy_duty_allocation.py"
+
+
+rule validate_heavy_duty_counts:
+    input:
+        counts="<user_counts>",
+        road_vkm="<user_road_vkm>",
+        edges=f"{SPATIAL_DIR}/roads/{{country}}_edges.parquet",
+        long=f"{SPATIAL_DIR}/roads/{{country}}_long_haul_vkm.parquet",
+        short=f"{SPATIAL_DIR}/roads/{{country}}_short_haul_vkm.parquet",
+        levels=rules.fill_heavy_duty_levels.output.levels,
+        polygons=rules.prepare_heavy_duty_grid.output.polygons,
+    output:
+        figure="<resources>/automatic/diagnostics/heavy_duty_counts_{country}_{year}.png",
+        metrics="<resources>/automatic/diagnostics/heavy_duty_counts_{country}_{year}.csv",
+    log:
+        "<logs>/validate_heavy_duty_counts_{country}_{year}.log",
+    wildcard_constraints:
+        country=r"[A-Z]{3}",
+        year=r"\d{4}",
+    conda:
+        "../envs/module.yaml"
+    params:
+        classes=config["heavy_duty"]["short_haul"]["network"]["classes"],
+    message:
+        "Heavy-duty trucks on the roads of {wildcards.country} in {wildcards.year} vs user-provided traffic counts."
+    script:
+        "../scripts/validate_heavy_duty_counts.py"
