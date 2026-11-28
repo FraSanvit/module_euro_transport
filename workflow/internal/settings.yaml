@@ -267,6 +267,9 @@ heavy_duty:
       # Tonnes loaded / unloaded by NUTS-3 region (all goods): short-haul key (§6.10).
       road_go_na_rl3g: "road_go_na_rl3g/A.TOTAL.THS_T.?"
       road_go_na_ru3g: "road_go_na_ru3g/A.TOTAL.THS_T.?"
+      # GDP by NUTS-3 region (million euro): a simple split compared with the road
+      # allocation in the share diagnostic (validate_heavy_duty_shares).
+      nama_10r_3gdp: "nama_10r_3gdp/A.MIO_EUR.?"
     # International tonnes by reporting haulier x loading x unloading country, one file per year.
     road_go_ia_rc: "road_go_ia_rc/?startPeriod={year}&endPeriod={year}&"
   etisplus:

@@ -15,6 +15,10 @@ pathvars:
     user_counts="<resources>/user/validation/{country}/counts.parquet",
     user_road_vkm="<resources>/user/validation/{country}/road_vkm.csv",
     user_link_vkm="<resources>/user/validation/{country}/link_vkm.parquet",
+    # Observed vkm per NUTS region (all roads) and NUTS-3 GDP where Eurostat has none
+    # (CSV, header only when not available).
+    user_region_vkm="<resources>/user/validation/{country}/region_vkm.csv",
+    user_gdp="<resources>/user/validation/{country}/gdp.csv",
 
 
 # Load the example configuration. This will be overridden by users.
