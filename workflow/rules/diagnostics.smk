@@ -16,3 +16,51 @@ rule plot_heavy_duty_split:
         "Plot heavy-duty vehicle-km per country and year by component, after gap filling."
     script:
         "../scripts/plot_heavy_duty_split.py"
+
+
+def road_network_inputs():
+    """Road graph and routed / walked truck-km of every country (allocation.network: osm)."""
+    return {
+        f"{kind}_{c}": f"{SPATIAL_DIR}/roads/{c}_{suffix}.parquet"
+        for c in hd_countries()
+        for kind, suffix in [
+            ("edges", "edges"),
+            ("long", "long_haul_vkm"),
+            ("short", "short_haul_vkm"),
+        ]
+    }
+
+
+rule plot_heavy_duty_allocation:
+    input:
+        **spatial_inputs(),
+        **allocation_keys(),
+        **road_network_inputs(),
+        levels=rules.fill_heavy_duty_levels.output.levels,
+        segments=rules.split_etisplus_country_segments.output.segments,
+        regions=f"{HD_DIR}/etisplus/regions.csv",
+        vkm_international=rules.allocate_heavy_duty_vkm.output.international,
+        vkm_domestic_long=rules.allocate_heavy_duty_vkm.output.domestic_long,
+        vkm_domestic_short=rules.allocate_heavy_duty_vkm.output.domestic_short,
+        annual=rules.aggregate_heavy_duty_vkm.output.vkm,
+        shapes="<user_shapes>",
+    output:
+        figure="<resources>/automatic/diagnostics/heavy_duty_allocation_{shapes}_{year}.png",
+        zoom="<resources>/automatic/diagnostics/heavy_duty_allocation_zoom_{shapes}_{year}.png",
+    log:
+        "<logs>/{shapes}/plot_heavy_duty_allocation_{year}.log",
+    wildcard_constraints:
+        year=r"\d{4}",
+    conda:
+        "../envs/module.yaml"
+    params:
+        codes=HD["country_codes"],
+        classes=config["heavy_duty"]["short_haul"]["network"]["classes"],
+        countries=hd_countries(),
+        epochs=short_haul_epochs(),
+        versions=HD["spatial"]["nuts3"]["versions"],
+        network=allocation_network(),
+    message:
+        "Summary figure of the heavy-duty allocation in {wildcards.year}: levels, road network, keys, results per '{wildcards.shapes}' shape."
+    script:
+        "../scripts/plot_heavy_duty_allocation.py"
