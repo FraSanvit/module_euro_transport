@@ -91,3 +91,38 @@ rule validate_heavy_duty_counts:
         "Heavy-duty trucks on the roads of {wildcards.country} in {wildcards.year} vs user-provided traffic counts."
     script:
         "../scripts/validate_heavy_duty_counts.py"
+
+
+rule validate_heavy_duty_scales:
+    input:
+        **{
+            f"nuts_{v}": f"{SPATIAL_DIR}/nuts3_{v}.tif"
+            for v in HD["spatial"]["nuts3"]["versions"]
+        },
+        counts="<user_counts>",
+        road_vkm="<user_road_vkm>",
+        link_vkm="<user_link_vkm>",
+        edges=f"{SPATIAL_DIR}/roads/{{country}}_edges.parquet",
+        long=f"{SPATIAL_DIR}/roads/{{country}}_long_haul_vkm.parquet",
+        short=f"{SPATIAL_DIR}/roads/{{country}}_short_haul_vkm.parquet",
+        levels=rules.fill_heavy_duty_levels.output.levels,
+        polygons=rules.prepare_heavy_duty_grid.output.polygons,
+        grid=rules.prepare_heavy_duty_grid.output.raster,
+        nuts_codes=rules.prepare_heavy_duty_nuts3.output.codes,
+    output:
+        figure="<resources>/automatic/diagnostics/heavy_duty_scales_{country}_{year}.png",
+        metrics="<resources>/automatic/diagnostics/heavy_duty_scales_{country}_{year}.csv",
+    log:
+        "<logs>/validate_heavy_duty_scales_{country}_{year}.log",
+    wildcard_constraints:
+        country=r"[A-Z]{3}",
+        year=r"\d{4}",
+    conda:
+        "../envs/module.yaml"
+    params:
+        classes=config["heavy_duty"]["short_haul"]["network"]["classes"],
+        versions=HD["spatial"]["nuts3"]["versions"],
+    message:
+        "Scale of reliability of the heavy-duty road allocation in {wildcards.country}, {wildcards.year}: counts summed over corridors and regions."
+    script:
+        "../scripts/validate_heavy_duty_scales.py"

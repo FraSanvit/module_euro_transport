@@ -479,10 +479,8 @@ def draw(table: gpd.GeoDataFrame, roads: gpd.GeoDataFrame, aadt: np.ndarray, bor
     plt.close(fig)
 
 
-def main(
-    paths: dict, country: str, year: int, classes: list[str], out_figure, out_metrics
-):
-    """Write the validation figure and metrics."""
+def road_model(paths: dict, country: str, year: int):
+    """Country edges with the year's truck-km (vkm) and trucks per day (aadt) per edge."""
     roads = gpd.read_parquet(
         paths["edges"], columns=["cls", "oneway", "ref", "toll", "length_m", "geometry"]
     )
@@ -500,14 +498,15 @@ def main(
         + f_short * short["short"].to_numpy()
     )
     aadt = vkm / (roads["length_m"].to_numpy() / 1e3) / 365
-    LOGGER.info(
-        "%s %d: %.2f bn vkm on the roads (level %.2f).",
-        country,
-        year,
-        vkm.sum() / 1e9,
-        (levels["L_long"] + levels["L_int"] + levels["L_short"]) / 1e9,
-    )
-    counts = read_counts(paths["counts"], roads.crs)
+    LOGGER.info("%s %d: %.2f bn vkm on the roads (level %.2f).", country, year, vkm.sum() / 1e9,
+                (levels["L_long"] + levels["L_int"] + levels["L_short"]) / 1e9)  # fmt: skip
+    return roads, vkm, aadt
+
+
+def model_at_counts(
+    counts: gpd.GeoDataFrame, roads: gpd.GeoDataFrame, vkm: np.ndarray, aadt: np.ndarray
+) -> gpd.GeoDataFrame:
+    """Counts with the model's trucks per day at each (NaN: no edge matched)."""
     refs = edge_refs(roads["ref"])
     wanted = counts["road"].map(normalise_ref)
     model = np.full(len(counts), np.nan)
@@ -525,9 +524,17 @@ def main(
         idx = np.flatnonzero(lines)
         model[idx] = match_sections(counts.geometry.iloc[idx].reset_index(drop=True), wanted.iloc[idx].reset_index(drop=True),
                                     counts["length_km"].to_numpy()[idx], roads, refs, vkm)  # fmt: skip
-    table = counts[["group", "road", "length_km", "geometry"]].assign(
+    return counts[["group", "road", "length_km", "geometry"]].assign(
         count=counts["trucks_per_day"].to_numpy(), model=model
     )
+
+
+def main(
+    paths: dict, country: str, year: int, classes: list[str], out_figure, out_metrics
+):
+    """Write the validation figure and metrics."""
+    roads, vkm, aadt = road_model(paths, country, year)
+    table = model_at_counts(read_counts(paths["counts"], roads.crs), roads, vkm, aadt)
     stats = metrics(table)
     reference = pd.read_csv(paths["road_vkm"], dtype={"toll": str, "classes": str})
     road_vkm = road_vkm_table(reference, roads, classes, vkm, table)
