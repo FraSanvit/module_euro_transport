@@ -490,6 +490,9 @@ heavy_duty:
       # The ISTAT survey excludes trucks older than 11 years (and payloads under 3.5 t):
       # it covers ~half of the fleet's km (survey + estimated empty ~11 bn vkm against
       # 21.5 bn in 2021). Both files from the 2023 edition (same method); "Tav 1".
+      # Age explains ~60% of the gap. Before 2021 the factor is held at its 2021 value,
+      # so the trend follows the survey: AISCAT motorway heavy vkm suggest 2010-2012 are
+      # too high and the 2013-2019 recovery is missing (MULTIYEAR_PLAN.md §6.4).
       source: "ISTAT, Le percorrenze dei veicoli stradali circolanti (2023 edition)"
       sheet: "Tav 1"
       rows: ["Veicoli commerciali pesanti", "Trattori stradali"]
