@@ -7,6 +7,7 @@ from validate_heavy_duty_shares import (
     best_version,
     gdp_table,
     misallocated,
+    regional_table,
     shares,
     spread,
 )
@@ -72,6 +73,30 @@ def test_gdp_from_user_file_or_nearest_eurostat_year():
     values, source = gdp_table(eurostat, user, "XX", 2019)
     assert source == "own"
     assert values["XX111"] == 10.0
+
+
+def test_regional_table_on_the_listed_classes():
+    """Model vkm and road length summed per region over the listed classes only; codes cut to their common length."""
+    roads = pd.DataFrame({"cls": [0, 1, 2, 0], "length_m": [10.0, 20.0, 30.0, 40.0]})
+    vkm = np.array([1.0, 2.0, 4.0, 8.0])
+    edge = np.array(["XX111", "XX111", "XX111", "XX121"])
+    regions = pd.DataFrame({"region": ["XX111", "XX121"], "vkm": [5.0, 6.0], "source": "s",
+                            "classes": "motorway;trunk"})  # fmt: skip
+    t = regional_table(regions, roads, vkm, edge, ["motorway", "trunk", "primary"])
+    assert t.loc["XX111"].to_dict() == {
+        "reference": 5.0,
+        "model": 3.0,
+        "road length": 30.0,
+    }
+    assert t.loc["XX121", "model"] == 8.0
+    whole = regional_table(
+        regions.drop(columns="classes"),
+        roads,
+        vkm,
+        edge,
+        ["motorway", "trunk", "primary"],
+    )
+    assert whole.loc["XX111", "model"] == 7.0
 
 
 def test_best_version_by_overlap():

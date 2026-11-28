@@ -10,8 +10,10 @@ Observed distributions (user files, see `validate_heavy_duty_counts.py` for the 
 - count sections (`counts`, lines with `length_km`), where no link census is given: vkm on the
   counted network (trucks per day x length x 365); the model's trucks per day on the same
   sections;
-- regional totals (`region_vkm.csv`: `region` NUTS code at any level, `vkm`, `source`): all
-  roads; the model's vkm on all edges.
+- regional totals (`region_vkm.csv`: `region` NUTS code at any level, `vkm`, `source`, optional
+  `classes`, OSM classes separated by ';'): the model's vkm and road length on those classes, or
+  on all edges without them; the only reference where neither of the above is given (e.g. a
+  section census without geometry summed per district).
 
 Splits: the road model; road length (of the same classes, or of the sections); population
 (the module's GHS-POP raster); GDP (Eurostat nama_10r_3gdp, or `gdp.csv`: `region`, `gdp`,
@@ -142,6 +144,32 @@ def best_version(codes: pd.Index, versions: dict) -> str:
     return max(versions, key=overlap)
 
 
+def regional_table(regions: pd.DataFrame, roads: gpd.GeoDataFrame, vkm: np.ndarray,
+                   edge_region: np.ndarray, classes: list[str]) -> pd.DataFrame:  # fmt: skip
+    """Observed vkm per region and the model's vkm and road length on the same classes (all edges without `classes`).
+
+    Region codes are cut to the most common code length; codes not met by any edge keep a
+    model value of zero (logged).
+    """
+    k = int(regions["region"].str.len().mode().iat[0])
+    sel = np.ones(len(roads), dtype=bool)
+    if "classes" in regions and regions["classes"].notna().any():
+        wanted = {c.strip() for cs in regions["classes"].dropna() for c in cs.split(";") if c.strip()}  # fmt: skip
+        sel = np.isin(roads["cls"].to_numpy(), [classes.index(c) for c in wanted])
+    er = pd.Series(edge_region).str[:k].to_numpy()[sel]
+    keep = regions.groupby(regions["region"].str[:k])["vkm"].sum().astype(float)
+    out = pd.DataFrame({
+        "reference": keep,
+        "model": pd.Series(vkm[sel]).groupby(er).sum(),
+        "road length": pd.Series(roads["length_m"].to_numpy()[sel]).groupby(er).sum(),
+    }).reindex(keep.index).fillna(0.0)  # fmt: skip
+    missing = out.index[out["road length"] == 0]
+    if len(missing):
+        LOGGER.warning("Regional totals without model roads (other NUTS version?): %s (%.1f%% of the observed total).",
+                       sorted(missing), 100 * keep[missing].sum() / keep.sum())  # fmt: skip
+    return out
+
+
 def label_positions(ends: dict, gap: float) -> dict:
     """End-label heights at least `gap` apart, in the order of the values (direct labels without overlap)."""
     order = sorted(ends, key=ends.get)
@@ -193,14 +221,21 @@ def draw(
     ).items():
         ax.annotate(LABEL[c], (x[-1], ends[c]), xytext=(x[-1] + 0.06, y), textcoords="data", va="center",
                     color=TEXT if c == "model" else TEXT_2, fontweight="bold" if c == "model" else "normal")  # fmt: skip
+    top = 100 * max(max(v.values()) for v in m.values())
     for i, (n, _) in enumerate(levels):
-        ax.annotate(f"{100 * m[n]['model']:.0f}%", (i, 100 * m[n]["model"]), xytext=(0, 11),
+        y = 100 * m[n]["model"]
+        crowded = any(
+            0 < 100 * m[n][c] - y < 0.12 * top for c in SPLITS if c != "model"
+        )
+        ax.annotate(f"{y:.0f}%", (i, y), xytext=(0, -17 if crowded and y > 0.08 * top else 11),
                     textcoords="offset points", ha="center", color=MODEL, fontweight="bold")  # fmt: skip
     units = {n: base.groupby(base.index.str[:k]).ngroups for n, k in levels}
     ax.set_xticks(x, [f"{n}\n{units[n]} regions" for n, _ in levels])
     ax.set_xlim(-0.25, len(levels) - 0.45)
     ax.set_ylim(0, None)
-    ax.set_ylabel(f"HGV vkm placed in the wrong region (% of the {primary} total)")
+    ax.set_ylabel(
+        f"HGV vkm placed in the wrong region\n(% of the observed total, {primary})"
+    )
     ax.grid(axis="y", color=GRID, lw=0.8)
     ax.spines[["top", "right"]].set_visible(False)
     ax.set_title(
@@ -255,13 +290,12 @@ def draw(
         im = ax.imshow(img, cmap=RATIO, norm=norm, interpolation="nearest")
         ax.set_axis_off()
         ax.set_title(
-            f"{'cdef'[i]}   {LABEL[c]}",
+            f"{'cdef'[i]}   {LABEL[c]}: {100 * m3[c]:.0f}% misallocated",
             loc="left",
             fontsize=11,
+            color=MODEL if c == "model" else TEXT,
             fontweight="bold" if c == "model" else "normal",
         )
-        ax.text(0.02, 0.97, f"{100 * m3[c]:.0f}% misallocated", transform=ax.transAxes, va="top",
-                color=MODEL if c == "model" else TEXT_2, fontsize=10.5, fontweight="bold")  # fmt: skip
     cb = fig.colorbar(
         im,
         ax=fig.axes[-4:],
@@ -352,15 +386,26 @@ def main(paths: dict, country: str, year: int, classes: list[str], versions: lis
             })  # fmt: skip
             notes.append(f"Observed: {len(sec)} count sections, {km.sum():,.0f} km; road length = length of the counted sections "
                          "(it knows which roads are counted, a demanding baseline).")  # fmt: skip
+    regions = pd.read_csv(paths["region_vkm"], dtype={"region": str, "classes": str})
+    if len(regions):
+        tables["regional totals"] = regional_table(
+            regions, roads, vkm, edge_region, classes
+        )
+        on = (
+            f" ({regions['classes'].iloc[0].replace(';', ', ')})"
+            if regions.get("classes", pd.Series(dtype=str)).notna().any()
+            else ""
+        )
+        notes.append(f"Regional totals: {regions['source'].iloc[0]}{on}.")
     if not tables:
         raise ValueError(
-            f"{country}: no link census (link_vkm) and no count sections with a length; nothing to compare."
+            f"{country}: no link census (link_vkm), no count sections with a length and no regional totals "
+            "(region_vkm.csv); nothing to compare."
         )
     primary = next(iter(tables))
     base = tables[primary]
     base = base[(base.index != "") & (base["reference"] > 0)]
     prefix = base.index.str[:2].value_counts().idxmax()
-    base = base[base.index.str[:2] == prefix]  # regions across the border dropped
 
     ok = nuts >= 0
     pop_r = pd.Series(pop[ok]).groupby(codes[nuts[ok]]).sum()
@@ -374,26 +419,14 @@ def main(paths: dict, country: str, year: int, classes: list[str], versions: lis
     notes.append(
         f"GDP: {gdp_source} (NUTS {gdp_version}); population: GHS-POP {epoch}."
     )
-    base = base.assign(
-        population=pop_r.reindex(base.index).fillna(0.0),
-        GDP=gdp_r.reindex(base.index).fillna(0.0),
-    )
-    tables[primary] = base[["reference", *SPLITS]]
-
-    regions = pd.read_csv(paths["region_vkm"])
-    if len(regions):
-        k = int(regions["region"].str.len().mode().iat[0])
-        er = pd.Series(edge_region).str[:k]
-        keep = regions.set_index("region")["vkm"].astype(float)
-        whole = pd.DataFrame({
-            "reference": keep,
-            "model": pd.Series(vkm).groupby(er.to_numpy()).sum(),
-            "road length": pd.Series(roads["length_m"].to_numpy()).groupby(er.to_numpy()).sum(),
-            "population": pop_r.groupby(pop_r.index.str[:k]).sum(),
-            "GDP": gdp_r.groupby(gdp_r.index.str[:k]).sum(),
-        }).reindex(keep.index).fillna(0.0)  # fmt: skip
-        tables["regional totals"] = whole
-        notes.append(f"Regional totals: {regions['source'].iloc[0]}.")
+    for name, t in tables.items():
+        t = t[(t.index != "") & (t["reference"] > 0)]
+        t = t[t.index.str[:2] == prefix]  # regions across the border dropped
+        k = len(t.index[0])
+        tables[name] = t.assign(
+            population=pop_r.groupby(pop_r.index.str[:k]).sum().reindex(t.index).fillna(0.0),
+            GDP=gdp_r.groupby(gdp_r.index.str[:k]).sum().reindex(t.index).fillna(0.0),
+        )[["reference", *SPLITS]]  # fmt: skip
 
     rows = []
     for name, table in tables.items():
