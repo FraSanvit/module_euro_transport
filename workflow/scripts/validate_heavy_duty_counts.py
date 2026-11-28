@@ -7,7 +7,8 @@ Count data are not part of the module: the user provides them in a common format
   (LineString); columns `road` (road number, e.g. "A 1", "M6", "N-II"; matched to the OSM
   `ref`, ignoring case, spaces and hyphens; empty: nearest road), `group` (label used in the
   report, e.g. "motorway"), `trucks_per_day` (annual average, both directions), and for
-  sections optionally `length_km`.
+  sections optionally `length_km`; optionally `corridor` (road identifier for grouping counts
+  into corridors when `road` is empty or not an OSM road number; default: `road`).
 - `road_vkm` (CSV, may be header only): reference vkm per road group; columns `group`, `vkm`,
   `classes` (OSM classes of the group, separated by ";"), `toll` ("yes": tolled roads only,
   "no": untolled only, empty: both), `source`. With `classes` empty, the group is a group of
@@ -524,8 +525,11 @@ def model_at_counts(
         idx = np.flatnonzero(lines)
         model[idx] = match_sections(counts.geometry.iloc[idx].reset_index(drop=True), wanted.iloc[idx].reset_index(drop=True),
                                     counts["length_km"].to_numpy()[idx], roads, refs, vkm)  # fmt: skip
+    corridor = counts["corridor"] if "corridor" in counts else counts["road"]
     return counts[["group", "road", "length_km", "geometry"]].assign(
-        count=counts["trucks_per_day"].to_numpy(), model=model
+        corridor=corridor.to_numpy(),
+        count=counts["trucks_per_day"].to_numpy(),
+        model=model,
     )
 
 

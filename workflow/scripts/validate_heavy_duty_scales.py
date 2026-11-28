@@ -61,12 +61,11 @@ def region_codes(
 
 
 def units(table: pd.DataFrame) -> dict[str, np.ndarray]:
-    """Unit label of each count at each level."""
+    """Unit label of each count at each level (corridor: None without a corridor or road number)."""
+    corridor = table["corridor"].fillna("").astype(str).str.strip()
     return {
         "count": np.arange(len(table)).astype(str),
-        "corridor": (
-            table["road"].fillna("").astype(str) + "|" + table["nuts2"]
-        ).to_numpy(),
+        "corridor": np.where(corridor != "", corridor + "|" + table["nuts2"], None),
         "NUTS-3": table["nuts3"].to_numpy(),
         "NUTS-2": table["nuts2"].to_numpy(),
     }
