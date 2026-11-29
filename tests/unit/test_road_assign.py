@@ -24,6 +24,19 @@ def test_assign_routes_dom_and_int_separately():
     assert flows.tolist() == [[3.0, 5.0], [3.0, 0.0]]
 
 
+def test_single_run_takes_the_fastest_route_whatever_sigma():
+    """One run is unperturbed: noise drawn once would move every trip off an unlucky link."""
+    # Two routes 0 -> 3: a long fast link (motorway 80 km/h, 0.25 h) or two primary links (0.3 h).
+    edges = pd.DataFrame({"u": [0, 0, 1], "v": [3, 1, 3], "length_m": [20000.0, 7500.0, 7500.0], "cls": [0, 2, 2]})
+    graph = RoutingGraph(edges, 4, SPEED, contract=False)
+    seg = pd.DataFrame({"na": [0], "nb": [3], "kind": ["dom"], "trucks": [10.0]})
+    for sigma in [0.0, 0.25, 2.0]:
+        assert assign(graph, seg, runs=1, sigma=sigma)[:, 0].tolist() == [10.0, 0.0, 0.0]
+    spread = assign(graph, seg, runs=20, sigma=2.0)[:, 0]
+    assert 0 < spread[0] < 10.0  # several runs spread trips over both routes
+    assert abs(spread[0] + spread[1] - 10.0) < 1e-9  # every trip on one of the two routes
+
+
 def test_crossing_node_falls_back_to_the_port_without_a_connected_road():
     # Country = x < 10; strip junction at x = 20 exists but is not connected to the country.
     nodes = pd.DataFrame({"x": [5.0, 20.0], "y": [0.0, 0.0]})

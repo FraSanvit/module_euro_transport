@@ -94,10 +94,14 @@ def bridge_disconnected(graph: RoutingGraph, segments: pd.DataFrame, nodes: pd.D
 
 
 def assign(graph: RoutingGraph, segments: pd.DataFrame, runs: int = 1, sigma: float = 0.0) -> np.ndarray:
-    """Trucks on each graph edge, columns (dom, int), averaged over `runs` perturbed runs."""
+    """Trucks on each graph edge, columns (dom, int), averaged over `runs` perturbed runs.
+
+    A single run is unperturbed: one noise draw applied to every trip moves all of them off
+    any long link that draws a high value (whole motorway stretches between interchanges).
+    """
     flows = np.zeros((graph.n_edges, 2))
     for run in range(runs):
-        g = graph if sigma <= 0 else graph.perturbed(sigma, run)
+        g = graph if sigma <= 0 or runs <= 1 else graph.perturbed(sigma, run)
         for source, s in segments.groupby("na"):
             w = np.column_stack([np.where(s["kind"] == "dom", s["trucks"], 0.0), np.where(s["kind"] == "int", s["trucks"], 0.0)])
             edge, trips, _ = route_tree(g, int(source), s["nb"].to_numpy(), w)

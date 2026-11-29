@@ -436,7 +436,8 @@ heavy_duty:
       # Starting points and crossings snap only to pieces of the long-haul network with at
       # least this many junctions (not to short roads linked only by tertiary roads).
       min_piece_junctions: 100
-      # Route spreading (Burrell): runs with lognormal noise on link times; 1 run = off.
+      # Route spreading (Burrell): runs with lognormal noise on link times; 1 run = off
+      # (unperturbed; until 2026-11-29 one perturbed run was applied, see _road_assign.assign).
       runs: 1
       sigma: 0.25
     # Short-haul random walk (§6.10, H8c): conductance per road class (motorway..tertiary),
