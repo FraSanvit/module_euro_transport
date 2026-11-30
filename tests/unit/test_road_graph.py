@@ -32,12 +32,6 @@ def test_road_class_maps_links_and_drops_other_roads():
         ({"access": "private"}, True),
         ({"access": "no", "hgv": "destination"}, False),
         ({"access": "destination"}, False),
-        ({"hgv:conditional": "no @ (weight>7.5)"}, True),
-        ({"hgv": "delivery", "hgv:conditional": "no @ (weight > 3.5 t)"}, True),
-        ({"hgv:conditional": "no @ (weight>40)"}, False),  # bridge limit, not a transit ban
-        ({"hgv:conditional": "no @ (Mo-Fr 07:00-19:00)"}, False),  # time-limited
-        ({"hgv:conditional": "no @ (weight>7.5 AND Mo-Fr 07:00-19:00)"}, False),
-        ({"hgv:conditional": "destination @ (weight>3.5); no @ (weight>12)"}, True),
     ],
 )
 def test_is_blocked(tags, blocked):

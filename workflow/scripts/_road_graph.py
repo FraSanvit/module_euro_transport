@@ -4,8 +4,6 @@ Ways are split at every node shared with another way (and at their ends); each p
 edge between two graph nodes, with its length, road class, one-way code and road number.
 """
 
-import re
-
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
@@ -16,7 +14,6 @@ ONEWAY_BACKWARD = {"-1", "reverse"}
 ONEWAY_NO = {"no", "false", "0"}
 BLOCKED = {"no", "private"}
 HGV_ALLOWED = {"yes", "designated", "destination", "delivery", "permissive"}
-HGV_BAN_MAX_T = 12.0  # conditional weight bans up to this limit close the way to long-haul trucks
 
 
 def road_class(highway: str | None, classes: list[str]) -> int:
@@ -27,34 +24,9 @@ def road_class(highway: str | None, classes: list[str]) -> int:
     return classes.index(base) if base in classes else -1
 
 
-def weight_ban(conditional: str | None) -> float | None:
-    """Lowest weight [t] above which an `hgv:conditional` value bans trucks at all times (None without such a ban).
-
-    Only bare weight conditions count ("no @ (weight>7.5)"); bans limited in time or combined
-    with other conditions are ignored.
-    """
-    if not conditional:
-        return None
-    limits = []
-    for part in conditional.split(";"):
-        value, _, cond = part.partition("@")
-        m = re.fullmatch(r"\(?\s*weight\s*>\s*([\d.]+)\s*t?\s*\)?", cond.strip())
-        if value.strip() == "no" and m:
-            limits.append(float(m.group(1)))
-    return min(limits) if limits else None
-
-
 def is_blocked(tags: dict) -> bool:
-    """True if heavy goods vehicles may not use the way.
-
-    Closed: `hgv=no`; `access` no/private without an hgv exception; a permanent
-    `hgv:conditional` ban above at most HGV_BAN_MAX_T (transit bans of 3.5-12 t, e.g. Lyon
-    M6/M7); higher limits (bridges) are left open.
-    """
+    """True if heavy goods vehicles may not use the way."""
     if tags.get("hgv") == "no":
-        return True
-    ban = weight_ban(tags.get("hgv:conditional"))
-    if ban is not None and ban <= HGV_BAN_MAX_T:
         return True
     return tags.get("access") in BLOCKED and tags.get("hgv") not in HGV_ALLOWED
 
