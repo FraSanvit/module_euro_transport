@@ -30,3 +30,5 @@ gurobi.log
 **/tmp/*
 
 /WORKFLOW_SPEC.md
+/MULTIYEAR_PLAN.md
+/paper
