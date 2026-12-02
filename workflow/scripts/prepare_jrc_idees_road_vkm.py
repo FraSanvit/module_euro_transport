@@ -1,6 +1,6 @@
-"""Extract annual road vehicle-km per vehicle category from a JRC-IDEES 2021 country zip.
+"""Extract annual road vehicle-km per vehicle category from a JRC-IDEES 2023 country zip.
 
-Reads sheet `TrRoad_act` of `JRC-IDEES-2021_Transport_{CC}.xlsx` and selects rows by
+Reads sheet `TrRoad_act` of `JRC-IDEES-<edition>_Transport_{CC}.xlsx` and selects rows by
 their JRC code (last column), not by position.
 """
 

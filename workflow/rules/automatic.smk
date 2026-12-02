@@ -17,6 +17,6 @@ rule download_jrc_idees:
             ]
         ),
     message:
-        "Download the JRC-IDEES 2021 country zip for {wildcards.country}."
+        "Download the JRC-IDEES 2023 country zip for {wildcards.country}."
     shell:
         'curl -sSfL --retry 3 -o {output.zip} "{params.url}" 2> {log}'

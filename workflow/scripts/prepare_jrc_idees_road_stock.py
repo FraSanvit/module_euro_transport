@@ -1,4 +1,4 @@
-"""Extract the road vehicle stock per vehicle category from a JRC-IDEES 2021 country zip.
+"""Extract the road vehicle stock per vehicle category from a JRC-IDEES 2023 country zip.
 
 Reads the "Stock of vehicles - total (vehicles)" rows of sheet `TrRoad_act`
 (codes `Stock.number.{CC}.Tr.Road.*`).

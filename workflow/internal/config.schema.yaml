@@ -7,10 +7,10 @@ properties:
   countries:
     description: >-
       Countries to process, as ISO 3166-1 alpha-3 codes. Vehicle-km: EU27 from
-      JRC-IDEES 2021, GBR and NOR from Eurostat, CHE from the Swiss Federal
+      JRC-IDEES 2023, GBR and NOR from Eurostat, CHE from the Swiss Federal
       Statistical Office (BFS), MKD from Eurostat (cars, buses) and the State
       Statistical Office of North Macedonia (MAKSTAT, heavy-duty). Vehicle stock:
-      EU27 from JRC-IDEES 2021, NOR from Eurostat, CHE from BFS, GBR from the UK
+      EU27 from JRC-IDEES 2023, NOR from Eurostat, CHE from BFS, GBR from the UK
       Department for Transport (DfT), MKD from MAKSTAT, ALB, BIH, MNE and SRB from
       Eurostat, ISL from Statistics Iceland, XKX (Kosovo) from the Kosovo Agency of
       Statistics (ASK). ALB, BIH, MNE, SRB, XKX and ISL have no vehicle-km source.

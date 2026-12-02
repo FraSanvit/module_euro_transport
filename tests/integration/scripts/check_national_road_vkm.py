@@ -27,7 +27,7 @@ for country in HDV_ONLY | {"MKD"}:
 other = vkm[vkm["vehicle_category"] != "heavy_duty"]
 
 jrc = other[other["country_id"].isin(EU)]
-assert set(jrc["source"]) == {"JRC-IDEES-2021 v1"}
+assert set(jrc["source"]) == {"JRC-IDEES-2023 v1"}
 assert set(jrc["year"]) == set(range(2000, 2022))
 assert len(jrc) == len(EU) * 22 * 4
 

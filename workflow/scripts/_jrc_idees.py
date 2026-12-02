@@ -1,4 +1,4 @@
-"""Shared helpers to read the JRC-IDEES 2021 road transport sheet.
+"""Shared helpers to read the JRC-IDEES 2023 road transport sheet.
 
 Rows are selected by their JRC code (last column of `TrRoad_act`), not by position.
 """
@@ -15,7 +15,7 @@ CODE_COLUMN = "Code"
 SUM_RTOL = 1e-6
 # JRC code suffix per module vehicle category, appended to "<prefix>.{cc}.Tr.Road".
 CATEGORY_SUFFIXES = {
-    "heavy_duty": "Freight.HGV",
+    "heavy_duty": "Freight.HGV_All",  # "Freight.HGV" in the 2021 edition
     "light_duty": "Freight.LCV",
     "passenger_car": "Passenger.Car",
     "motorcycle": "Passenger.P2W",
@@ -38,8 +38,9 @@ def read_road_activity(zip_path: str, jrc_code: str) -> pd.DataFrame:
 
     Returns a frame indexed by JRC code with one integer column per year.
     """
-    member = f"JRC-IDEES-2021_Transport_{jrc_code}.xlsx"
+    suffix = f"_Transport_{jrc_code}.xlsx"
     with zipfile.ZipFile(zip_path) as zf:
+        (member,) = [name for name in zf.namelist() if name.endswith(suffix)]
         content = zf.read(member)
     sheet = pd.read_excel(io.BytesIO(content), sheet_name=SHEET, header=0)
     return tidy_activity_sheet(sheet)

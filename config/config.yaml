@@ -1,10 +1,10 @@
 # Example configuration of this module.
 # Countries to process, as ISO 3166-1 alpha-3 codes.
 # Sources (one per country, metric and vehicle category):
-#   vehicle-km:    EU27 JRC-IDEES 2021; GBR, NOR Eurostat; CHE BFS;
+#   vehicle-km:    EU27 JRC-IDEES 2023; GBR, NOR Eurostat; CHE BFS;
 #                  MKD Eurostat (cars, buses) + MAKSTAT (heavy-duty).
 #                  ALB, BIH, MNE, SRB, XKX, ISL: none (left missing).
-#   vehicle stock: EU27 JRC-IDEES 2021; NOR, ALB, BIH, MNE, SRB Eurostat; CHE BFS;
+#   vehicle stock: EU27 JRC-IDEES 2023; NOR, ALB, BIH, MNE, SRB Eurostat; CHE BFS;
 #                  GBR DfT; MKD MAKSTAT; ISL Statistics Iceland; XKX ASK.
 countries:
   [AUT, BEL, BGR, CYP, CZE, DEU, DNK, ESP, EST, FIN, FRA, GRC, HRV, HUN, IRL, ITA,

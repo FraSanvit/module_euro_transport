@@ -5,7 +5,7 @@ import pytest
 from combine_national_tables import combine, heavy_duty_rows, replace_heavy_duty
 
 
-def source_table(country, category, years, vkm, source="JRC-IDEES-2021 v1", principle="unspecified"):
+def source_table(country, category, years, vkm, source="JRC-IDEES-2023 v1", principle="unspecified"):
     return pd.DataFrame({"country_id": country, "year": years, "vehicle_category": category, "vkm": vkm,
                          "unit": "vkm", "source": source, "principle": principle})  # fmt: skip
 

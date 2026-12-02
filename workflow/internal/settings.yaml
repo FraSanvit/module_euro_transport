@@ -2,9 +2,9 @@
 resources:
   automatic:
     jrc_idees:
-      # JRC-IDEES 2021, version 1 (2024-05-20). One zip per EU27 country.
-      url: "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/JRC-IDEES/JRC-IDEES-2021_v1/JRC-IDEES-2021_{jrc_code}.zip"
-      source: "JRC-IDEES-2021 v1"
+      # JRC-IDEES 2023, version 1 (2025-11-17; data 2000-2023). One zip per EU27 country.
+      url: "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/JRC-IDEES/JRC-IDEES-2023_v1/JRC-IDEES-2023_{jrc_code}.zip"
+      source: "JRC-IDEES-2023 v1"
       # ISO 3166-1 alpha-3 -> JRC-IDEES country code (Eurostat style, Greece = EL).
       country_codes:
         AUT: AT

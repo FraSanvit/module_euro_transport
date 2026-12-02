@@ -1,4 +1,4 @@
-"""Rules to import national road vehicle-km and vehicle stock from JRC-IDEES 2021."""
+"""Rules to import national road vehicle-km and vehicle stock from JRC-IDEES 2023."""
 
 
 rule prepare_jrc_idees_road_vkm:
@@ -18,7 +18,7 @@ rule prepare_jrc_idees_road_vkm:
         ][wc.country],
         source=internal["resources"]["automatic"]["jrc_idees"]["source"],
     message:
-        "Extract road vehicle-km per vehicle category from JRC-IDEES 2021 for {wildcards.country}."
+        "Extract road vehicle-km per vehicle category from JRC-IDEES 2023 for {wildcards.country}."
     script:
         "../scripts/prepare_jrc_idees_road_vkm.py"
 
@@ -39,7 +39,7 @@ rule combine_jrc_idees_road_vkm:
         metric="vkm",
         countries=countries_from("jrc_idees"),
     message:
-        "Combine JRC-IDEES 2021 road vehicle-km for all configured countries."
+        "Combine JRC-IDEES 2023 road vehicle-km for all configured countries."
     script:
         "../scripts/combine_national_tables.py"
 
@@ -61,7 +61,7 @@ rule prepare_jrc_idees_road_stock:
         ][wc.country],
         source=internal["resources"]["automatic"]["jrc_idees"]["source"],
     message:
-        "Extract the road vehicle stock per vehicle category from JRC-IDEES 2021 for {wildcards.country}."
+        "Extract the road vehicle stock per vehicle category from JRC-IDEES 2023 for {wildcards.country}."
     script:
         "../scripts/prepare_jrc_idees_road_stock.py"
 
@@ -82,6 +82,6 @@ rule combine_jrc_idees_road_stock:
         metric="stock",
         countries=stock_countries_from("jrc_idees"),
     message:
-        "Combine the JRC-IDEES 2021 road vehicle stock for all configured countries."
+        "Combine the JRC-IDEES 2023 road vehicle stock for all configured countries."
     script:
         "../scripts/combine_national_tables.py"

@@ -1,4 +1,4 @@
-"""Unit tests for the JRC-IDEES 2021 road vehicle-km and vehicle stock import."""
+"""Unit tests for the JRC-IDEES 2023 road vehicle-km and vehicle stock import."""
 
 import zipfile
 from pathlib import Path
@@ -65,7 +65,7 @@ def make_sheet(
             f"Activity.Mpkm.{cc}.Tr.Road.Passenger",
         ),
         *_block(VKM, cc, values, total_offset),
-        ("Domestic", 7.0, 7.0, f"VehicleKm.Mkm.{cc}.Tr.Road.Freight.HGV.Domestic"),
+        ("Domestic", 7.0, 7.0, f"VehicleKm.Mkm.{cc}.Tr.Road.Freight.HGV_Domestic"),
         *_block(STK, cc, stock, stock_offset),
         ("Stock of vehicles - in use (vehicles)", 5.0, 5.0, None),
     ]
@@ -151,14 +151,14 @@ def test_extract_rejects_negative_values():
 
 def test_read_road_activity_from_zip(tmp_path):
     """The transport workbook is read from inside a country zip."""
-    xlsx = tmp_path / f"JRC-IDEES-2021_Transport_{CC}.xlsx"
+    xlsx = tmp_path / f"JRC-IDEES-2023_Transport_{CC}.xlsx"
     with pd.ExcelWriter(xlsx) as writer:
         pd.DataFrame({"a": [1]}).to_excel(writer, sheet_name="cover", index=False)
         make_sheet().to_excel(writer, sheet_name="TrRoad_act", index=False)
     zip_path = tmp_path / "country.zip"
     with zipfile.ZipFile(zip_path, "w") as zf:
         zf.write(xlsx, xlsx.name)
-        zf.writestr(f"JRC-IDEES-2021_Industry_{CC}.xlsx", b"not read")
+        zf.writestr(f"JRC-IDEES-2023_Industry_{CC}.xlsx", b"not read")
 
     activity = read_road_activity(zip_path, CC)
     vkm = extract_vkm(activity, CC, "XXX", "s")
