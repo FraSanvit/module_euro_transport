@@ -90,27 +90,74 @@ resources:
       # downloaded with the `eurostat` URL. Not versioned: "LAST UPDATE" is logged.
       datasets: [road_eqs_lorroa, road_eqs_carmot, road_eqs_busveh, road_eqs_mopeds]
       source: "Eurostat road_eqs"
-      # Countries whose vehicle stock comes from Eurostat (ISO alpha-3 -> geo code).
-      # Quote "NO": unquoted it is a YAML boolean.
+      # The module's vehicle stock source for every country (one definition, MULTIYEAR_PLAN.md
+      # §6.12; JRC-IDEES 2023 and national sources only for comparison). ISO alpha-3 -> geo
+      # code. Quote "NO": unquoted it is a YAML boolean.
       stock_country_codes:
-        NOR: "NO"
-        ALB: AL
-        BIH: BA
-        MNE: ME
-        SRB: RS
+        {AUT: AT, BEL: BE, BGR: BG, CYP: CY, CZE: CZ, DEU: DE, DNK: DK, ESP: ES, EST: EE,
+         FIN: FI, FRA: FR, GRC: EL, HRV: HR, HUN: HU, IRL: IE, ITA: IT, LTU: LT, LUX: LU,
+         LVA: LV, MLT: MT, NLD: NL, POL: PL, PRT: PT, ROU: RO, SVK: SK, SVN: SI, SWE: SE,
+         GBR: UK, NOR: "NO", CHE: CH, MKD: MK, ALB: AL, BIH: BA, MNE: ME, SRB: RS, XKX: XK,
+         ISL: IS}
+      # Years Eurostat lacks, taken from another source scaled to Eurostat over the common
+      # years (country -> input of prepare_eurostat_road_stock). DfT covers Great Britain
+      # only; the scale also brings it to the UK.
+      extend:
+        GBR: dft
+      # Years Eurostat lacks, taken from JRC-IDEES 2023 scaled to Eurostat, for the
+      # country-categories where the two agree: every common year within `tolerance` of 1
+      # (JRC-IDEES / Eurostat). Not heavy_duty: JRC-IDEES derives trucks from tonne-km.
+      jrc_extension:
+        categories: [light_duty, passenger_car, bus, motorcycle]
+        tolerance: 0.05
+      # Heavy duty: registered -> active vehicles. factor = 1 - max(0, share older than 20
+      # years - reference share); reference = yearly median over countries with well-kept
+      # registers. Own share interpolated, edges held; countries without age data (or with
+      # less than `min_known_share` of known age) keep the registered stock. Not applied to
+      # light duty (old vans may still be in use at low mileage; decision 2026-12-03).
+      # Not fully convincing yet: to be investigated further (MULTIYEAR_PLAN.md §6.12).
+      age_correction:
+        categories: [heavy_duty]
+        reference: [DEU, NLD, AUT, DNK, CHE, FRA, LUX]
+        min_known_share: 0.5
+        # German age classes before 2017 put nearly all vehicles in "unknown" or < 20 years.
+        reference_exclude:
+          DEU: [2013, 2014, 2015, 2016]
       # Country -> category -> years (or "all") not used because the Eurostat
-      # values are unreliable; left missing and logged.
+      # values are unreliable; left missing and logged (filled in the gap-filling step).
       exclude:
+        # 2023 reclassification: lorries > 3.5 t halve (302k -> 154k) while goods
+        # vehicles <= 3.5 t gain 169k. The years before are kept out; the stock is back-
+        # filled from the 2023+ ratio to cars.
+        CZE:
+          heavy_duty: [2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022]
+          light_duty: [2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022]
+        # Goods vehicle rows >= / < 3.5 t swapped in 2018-2019 (as in the national ASK data).
+        XKX:
+          heavy_duty: [2018, 2019]
+          light_duty: [2018, 2019]
+        # Lorries drop by a third in 2019 (57.8k -> 36.1k) and stay; earlier level kept out.
+        SRB:
+          heavy_duty: [2015, 2016, 2017, 2018]
+        # Goods vehicles <= 3.5 t 4.5 million in 2014-2015 against 3.2-3.5 million around.
+        ESP:
+          light_duty: [2014, 2015]
+        # Lorries 2013 (34.6k) against ~21k from 2014 (register clean-up).
+        LTU:
+          heavy_duty: [2013]
+          bus: [2010, 2011, 2012, 2013]
+        # Buses 2010-2012 ~9k against ~15k from 2013 (definition change).
+        CHE:
+          bus: [2010, 2011, 2012]
         # Lorries > 3.5 t = all goods vehicles in 2014-2015; 2023 implausible
         # (8,474 against ~2,800); light goods vehicles 2014-2015 nearly empty.
         MNE:
           heavy_duty: [2014, 2015, 2023]
           light_duty: [2014, 2015]
-        # Goods vehicles <= 3.5 t exclude ~50k mixed transport vehicles (INSTAT
-        # ATP); motorcycles/mopeds split erratic from 2020.
+        # Goods vehicles <= 3.5 t exclude ~50k mixed transport vehicles (INSTAT ATP).
+        # (The motorcycle/moped split is erratic from 2020, but the segment sums both.)
         ALB:
           light_duty: all
-          motorcycle: all
     dft:
       # Department for Transport (DfT) table VEH0101 "Vehicles at the end of the
       # quarter by licence status and body type" (OpenDocument spreadsheet), last
@@ -184,12 +231,13 @@ resources:
     vkm_not_available: [ALB, BIH, MNE, SRB, XKX, ISL]
     # One vehicle stock source per country. Each source lists its countries in
     # `stock_country_codes`, or else in `country_codes` (shared with vehicle-km).
-    stock_sources: [jrc_idees, eurostat_stock, bfs, dft, makstat, hagstofa, ask]
+    stock_sources: [eurostat_stock]
 # Gap filling (step 5), applied to the combined national tables.
 gap_filling:
   # Gaps inside a series of at most this many consecutive years are filled by
-  # linear interpolation; longer gaps are left missing.
-  interpolation_max_years: 3
+  # linear interpolation; longer gaps are left missing. 5 years for the national tables
+  # and the heavy-duty levels alike (2026-12-03; was 3).
+  interpolation_max_years: 5
   # Neighbour countries whose average ratios fill missing values of a country, for
   # all vehicle categories (same map as the heavy-duty method, MULTIYEAR_PLAN.md
   # §6.9). Neighbours are processed even when not configured; they must not need
@@ -270,6 +318,8 @@ heavy_duty:
       # GDP by NUTS-3 region (million euro): a simple split compared with the road
       # allocation in the share diagnostic (validate_heavy_duty_shares).
       nama_10r_3gdp: "nama_10r_3gdp/A.MIO_EUR.?"
+      # Population per country: plausibility check of the road vehicle stock (vehicles per person).
+      demo_pjan: "demo_pjan/A.NR.TOTAL.T.?"
     # International tonnes by reporting haulier x loading x unloading country, one file per year.
     road_go_ia_rc: "road_go_ia_rc/?startPeriod={year}&endPeriod={year}&"
   etisplus:
@@ -550,3 +600,22 @@ heavy_duty:
     etisplus_min_coverage: 0.1
   # Year-on-year change above which a level is flagged.
   jump_flag: 0.25
+# Road vehicle stock of the five segments (MULTIYEAR_PLAN.md §6.12): Eurostat road_eqs
+# backbone. Country-years outside these checks are flagged and logged, not changed:
+# indicator more than `robust_z` robust standard deviations (log, 1.4826 x MAD) from the
+# median over countries of the same segment and year; vkm per vehicle outside the bounds
+# [thousand km] (heavy_duty: territorial vkm of the heavy-duty chain; others: national
+# vkm of the module's current source); year-on-year change above `jump`; the module's
+# current stock source (JRC-IDEES for the EU27, national elsewhere) outside
+# `source_ratio` x Eurostat.
+road_stock:
+  checks:
+    robust_z: 4.0
+    jump: 0.25
+    source_ratio: [0.67, 1.5]
+    vkm_per_vehicle_1000:
+      heavy_duty: [10, 150]
+      light_duty: [5, 50]
+      passenger_car: [5, 30]
+      bus: [15, 120]
+      motorcycle: [0.5, 10]

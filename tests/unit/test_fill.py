@@ -7,7 +7,13 @@ import pandas as pd
 import pytest
 import yaml
 from _schemas import VEHICLE_CATEGORIES, FilledVkmSchema
-from fill_national_tables import fill, interpolate_gaps, main, neighbour_ratios
+from fill_national_tables import (
+    fill,
+    fill_from_car_ratio,
+    interpolate_gaps,
+    main,
+    neighbour_ratios,
+)
 
 MODULE_ROOT = Path(__file__).parents[2]
 
@@ -175,3 +181,16 @@ def test_settings_neighbours_are_valid():
     assert {"ALB", "BIH", "MKD", "MNE", "SRB", "XKX", "ISL"} <= set(neighbours)
     assert set(neighbours["MKD"]) == {"BGR", "GRC"} and neighbours["BIH"] == ["HRV"]
     assert len(VEHICLE_CATEGORIES) == 5
+
+
+def test_edge_years_from_own_ratio_to_cars():
+    """Missing edge years of a reported category follow the country's own ratio to cars."""
+    rows = [("passenger_car", y, 1000.0 + 100 * i) for i, y in enumerate([2010, 2011, 2012, 2013])]
+    rows += [("bus", 2012, 11.0), ("bus", 2013, 13.0)]
+    table = pd.DataFrame(rows, columns=["vehicle_category", "year", "stock"]).assign(
+        country_id="AAA", unit="vehicles", source="s", filled="observed"
+    )[["country_id", "year", "vehicle_category", "stock", "unit", "source", "filled"]]
+    out = fill_from_car_ratio(table, [2010, 2011, 2012, 2013])
+    bus = out[out["vehicle_category"] == "bus"].set_index("year")
+    assert bus.loc[2010, "stock"] == pytest.approx(1000 * 11 / 1200)  # first own ratio (2012) held
+    assert set(bus.loc[[2010, 2011], "filled"]) == {"car_ratio"}

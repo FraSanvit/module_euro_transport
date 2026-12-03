@@ -3,8 +3,9 @@
 import logging
 
 import pytest
+from _eurostat import read_sdmx
 from prepare_eurostat_road_stock import (
-    derive_categories,
+    module_stock,
     read_stock_tables,
     to_national_stock,
 )
@@ -70,50 +71,52 @@ def paths(tmp_path):
     }
 
 
+CODES = {"AAA": "AA", "NOR": "NO", "MKD": "MK"}
+SETTINGS = {"age_correction": {"categories": ["heavy_duty", "light_duty"], "reference": ["AAA"], "min_known_share": 0.5}}
+
+
 @pytest.fixture
 def derived(paths):
-    """Derived categories from the synthetic datasets."""
-    return derive_categories(read_stock_tables(paths))
+    """Module stock from the synthetic datasets (no age data with enough coverage: factor 1)."""
+    ages = read_sdmx(paths["road_eqs_lorroa"], {"unit": "NR"}, keep=["vehicle", "age"])
+    return module_stock(read_stock_tables(paths), ages, CODES, SETTINGS, {}, {})
 
 
-def value(table, geo, category, year=2019):
+def value(table, country, category, year=2019):
     """Pick one stock value."""
-    key = "geo" if "geo" in table else "country_id"
-    row = table[
-        (table[key] == geo)
-        & (table["vehicle_category"] == category)
-        & (table["year"] == year)
-    ]
+    row = table[(table["country_id"] == country) & (table["vehicle_category"] == category) & (table["year"] == year)]
     return row["stock"].item() if len(row) else None
 
 
 def test_heavy_is_lorries_plus_tractors(derived):
-    """heavy_duty = lorries > 3.5 t + road tractors (age total only)."""
-    assert value(derived, "AA", "heavy_duty") == 120
+    """heavy_duty = lorries > 3.5 t + road tractors (age total only); too little known age: factor 1."""
+    assert value(derived, "AAA", "heavy_duty") == 120
+    assert (derived["factor"] == 1).all()
 
 
-def test_heavy_needs_tractors(derived):
-    """Without road tractors, heavy-duty is not derived."""
-    assert value(derived, "NO", "heavy_duty") is None
-    assert value(derived, "NO", "light_duty") == 300
+def test_missing_tractors_filled_from_median_share(derived):
+    """Without road tractors, the median tractor share of all countries is added."""
+    share = (20 / 100 + 5 / 38) / 2
+    assert value(derived, "NOR", "heavy_duty") == pytest.approx(50 * (1 + share))
+    assert value(derived, "NOR", "light_duty") == 300
 
 
-def test_motorcycle_needs_mopeds(derived):
-    """motorcycle = motorcycles + mopeds; missing mopeds leaves it missing."""
-    assert value(derived, "AA", "motorcycle") == 100
-    assert value(derived, "NO", "motorcycle") is None
+def test_missing_mopeds_filled(derived):
+    """Motorcycle = motorcycles + mopeds; missing mopeds come from the median moped share."""
+    assert value(derived, "AAA", "motorcycle") == 100
+    assert value(derived, "NOR", "motorcycle") == pytest.approx(200 * (1 + 30 / 70))
 
 
 def test_car_and_bus_totals(derived):
     """Cars use the all-fuel, all-engine total; buses the vehicle total."""
-    assert value(derived, "AA", "passenger_car") == 4000
-    assert value(derived, "AA", "bus") == 15
+    assert value(derived, "AAA", "passenger_car") == 4000
+    assert value(derived, "AAA", "bus") == 15
 
 
-def test_to_national_maps_codes_and_drops_old_years(derived):
-    """ISO codes are mapped (incl. "NO"), pre-1990 years are dropped."""
-    stock = to_national_stock(derived, {"AAA": "AA", "NOR": "NO"}, "s")
-    assert set(stock["country_id"]) == {"AAA", "NOR"}
+def test_to_national_drops_old_years(derived):
+    """Pre-1990 years are dropped; unit and source are set."""
+    stock = to_national_stock(derived, "s")
+    assert set(stock["country_id"]) == {"AAA", "NOR", "MKD"}
     assert stock["year"].min() == 2019
     assert set(stock["unit"]) == {"vehicles"}
 
@@ -121,6 +124,5 @@ def test_to_national_maps_codes_and_drops_old_years(derived):
 def test_to_national_logs_missing_categories(caplog, derived):
     """Categories without data are logged as missing."""
     with caplog.at_level(logging.WARNING):
-        to_national_stock(derived, {"NOR": "NO"}, "s")
-    assert "NOR heavy_duty: no Eurostat stock" in caplog.text
+        to_national_stock(derived, "s")
     assert "NOR bus: no Eurostat stock" in caplog.text

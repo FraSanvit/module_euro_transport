@@ -168,3 +168,58 @@ rule validate_heavy_duty_shares:
         "Distribution of heavy-duty vkm over regions in {wildcards.country}, {wildcards.year}: road allocation vs road length, population and GDP."
     script:
         "../scripts/validate_heavy_duty_shares.py"
+
+
+rule plot_road_stock:
+    input:
+        stock=rules.prepare_road_stock.output.stock,
+    output:
+        figure="<resources>/automatic/diagnostics/road_stock_{category}.png",
+    log:
+        "<logs>/plot_road_stock_{category}.log",
+    wildcard_constraints:
+        category="heavy_duty|light_duty|passenger_car|bus|motorcycle",
+    conda:
+        "../envs/module.yaml"
+    params:
+        reference_year=config["heavy_duty"]["reference_year"],
+    message:
+        "Plot the {wildcards.category} vehicle stock per country and year, with the plausibility flags."
+    script:
+        "../scripts/plot_road_stock.py"
+
+
+rule plot_road_stock_filled:
+    input:
+        stock=rules.prepare_road_stock.output.stock,
+    output:
+        figure="<resources>/automatic/diagnostics/road_stock_filled_{category}.png",
+    log:
+        "<logs>/plot_road_stock_filled_{category}.log",
+    wildcard_constraints:
+        category="heavy_duty|light_duty|passenger_car|bus|motorcycle",
+    conda:
+        "../envs/module.yaml"
+    params:
+        reference_year=config["heavy_duty"]["reference_year"],
+    message:
+        "Plot the {wildcards.category} module vehicle stock per country and year, coloured by how each value was obtained."
+    script:
+        "../scripts/plot_road_stock_filled.py"
+
+
+rule plot_light_duty_ratio:
+    input:
+        stock=rules.prepare_road_stock.output.stock,
+    output:
+        figure="<resources>/automatic/diagnostics/light_duty_per_car.png",
+    log:
+        "<logs>/plot_light_duty_ratio.log",
+    conda:
+        "../envs/module.yaml"
+    params:
+        reference_year=config["heavy_duty"]["reference_year"],
+    message:
+        "Plot light duty vehicles per passenger car per country and year, against the range of the countries with reported data."
+    script:
+        "../scripts/plot_light_duty_ratio.py"

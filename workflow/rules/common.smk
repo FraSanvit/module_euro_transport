@@ -69,6 +69,12 @@ def hd_countries():
     return [c for c in processed_countries() if c in HD["country_codes"]]
 
 
+def module_years():
+    """Years of the national tables (config `years`, first to last)."""
+    years = config.get("years", {"first": 2005, "last": 2024})
+    return list(range(years["first"], years["last"] + 1))
+
+
 def hd_years():
     return config["heavy_duty"]["years"]
 

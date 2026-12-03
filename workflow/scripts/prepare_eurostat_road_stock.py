@@ -1,15 +1,22 @@
-"""Derive the road vehicle stock per vehicle category from Eurostat.
+"""Road vehicle stock per vehicle category from Eurostat, the module's stock source (MULTIYEAR_PLAN.md §6.12).
 
 Sources (SDMX-CSV, number of vehicles):
 - `road_eqs_lorroa` (age = TOTAL): lorries > 3.5 t (LOR_GT3P5), road tractors (TRC)
-  and goods vehicles <= 3.5 t (VG_LE3P5).
+  and goods vehicles <= 3.5 t (VG_LE3P5); the age classes give the age correction.
 - `road_eqs_carmot` (mot_nrg = TOTAL, engine = TOTAL): passenger cars.
 - `road_eqs_busveh` (vehicle = TOTAL): motor coaches, buses and trolley buses.
 - `road_eqs_mopeds` (mot_nrg = TOTAL): motorcycles (MOTO) and mopeds (MOP).
 
-heavy_duty = LOR_GT3P5 + TRC and motorcycle = MOTO + MOP need both parts. Anything
-that cannot be derived is left out and logged. Country-category-years listed as
-unreliable in settings (`exclude`) are dropped and logged.
+Steps (`_road_stock`):
+1. heavy_duty = LOR_GT3P5 + TRC, motorcycle = MOTO + MOP; a missing second part is
+   filled from its share of the main part (own years, else neighbours, else median).
+2. Years Eurostat lacks are added from another source scaled to Eurostat over the
+   common years: GBR from DfT (`extend`); JRC-IDEES 2023 where it agrees with Eurostat
+   within `jrc_extension.tolerance` (not heavy duty).
+3. Heavy duty: registered -> active vehicles with the share older than 20 years
+   (`age_correction`; to be investigated further, see the plan).
+4. Country-category-years listed as unreliable (`exclude`) are dropped and logged; they
+   are filled in the gap-filling step.
 """
 
 import logging
@@ -17,6 +24,14 @@ import logging
 import pandas as pd
 from _eurostat import read_sdmx
 from _national import drop_excluded
+from _road_stock import (
+    KEYS,
+    age_factors,
+    eurostat_stock,
+    extend_from,
+    fill_second_part,
+    old_shares,
+)
 from _schemas import VEHICLE_CATEGORIES, NationalStockSchema
 
 LOGGER = logging.getLogger(__name__)
@@ -44,71 +59,88 @@ def read_stock_tables(paths: dict[str, str]) -> dict[str, pd.DataFrame]:
     }
 
 
-def _series(table: pd.DataFrame, vehicle: str | None = None) -> pd.Series:
-    if vehicle is not None:
-        table = table[table["vehicle"] == vehicle]
-    return table.set_index(["geo", "year"])["value"]
-
-
-def derive_categories(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """Map Eurostat vehicle classes to module categories (long `geo, year, category, stock`)."""
-    lor, mop = tables["lorroa"], tables["mopeds"]
-    parts = {
-        # Sums align on (geo, year); a missing part gives NaN, which is dropped.
-        "heavy_duty": _series(lor, "LOR_GT3P5") + _series(lor, "TRC"),
-        "light_duty": _series(lor, "VG_LE3P5"),
-        "passenger_car": _series(tables["carmot"]),
-        "bus": _series(tables["busveh"]),
-        "motorcycle": _series(mop, "MOTO") + _series(mop, "MOP"),
-    }
-    frames = [
-        series.dropna().rename("stock").reset_index().assign(vehicle_category=category)
-        for category, series in parts.items()
-    ]
-    return pd.concat(frames, ignore_index=True)
-
-
-def to_national_stock(
-    derived: pd.DataFrame, geo_codes: dict[str, str], source: str
+def module_stock(
+    tables: dict[str, pd.DataFrame],
+    ages: pd.DataFrame,
+    codes: dict[str, str],
+    settings: dict,
+    neighbours: dict,
+    extensions: dict[str, pd.DataFrame],
+    jrc: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Keep the requested countries, convert and validate."""
-    to_iso = {geo: iso for iso, geo in geo_codes.items()}
-    selected = derived[derived["geo"].isin(to_iso)].copy()
-    selected["country_id"] = selected["geo"].map(to_iso)
-    for country in sorted(geo_codes):
-        group = selected[selected["country_id"] == country]
-        for category in VEHICLE_CATEGORIES:
-            years = group.loc[group["vehicle_category"] == category, "year"]
-            if years.empty:
-                LOGGER.warning("%s %s: no Eurostat stock (left missing).", country, category)
-            else:
-                LOGGER.info(
-                    "%s %s: years %s-%s (%d)",
-                    country,
-                    category,
-                    years.min(),
-                    years.max(),
-                    len(years),
-                )
-    selected = selected[selected["year"] >= 1990]
-    stock = pd.DataFrame(
+    """Steps 1-3 of the module docstring.
+
+    Returns `KEYS` + `registered`, `factor`, `stock` (= registered x factor) and `origin`
+    (eurostat, eurostat_second_share, the `extensions` key, jrc).
+    """
+    registered = fill_second_part(eurostat_stock(tables, codes), neighbours)
+    stock = registered[[*KEYS, "stock", "origin"]]
+    for country, other in extensions.items():
+        stock = extend_from(stock, other[other["country_id"] == country], "dft")
+    if jrc is not None:
+        rule = settings["jrc_extension"]
+        stock = extend_from(stock, jrc, "jrc", rule["categories"], rule["tolerance"])
+    correction = settings["age_correction"]
+    shares = old_shares(ages, codes, correction["min_known_share"])
+    stock = stock.assign(
+        registered=stock["stock"], factor=age_factors(stock, shares, correction)
+    )
+    stock["stock"] = stock["registered"] * stock["factor"]
+    return stock[[*KEYS, "registered", "factor", "stock", "origin"]]
+
+
+def to_national_stock(stock: pd.DataFrame, source: str) -> pd.DataFrame:
+    """Log the coverage per country and category, convert and validate."""
+    for (country, category), group in stock.groupby(["country_id", "vehicle_category"]):
+        LOGGER.info(
+            "%s %s: years %s-%s (%d)",
+            country,
+            category,
+            group["year"].min(),
+            group["year"].max(),
+            len(group),
+        )
+    for country in sorted(stock["country_id"].unique()):
+        have = set(stock.loc[stock["country_id"] == country, "vehicle_category"])
+        for category in sorted(set(VEHICLE_CATEGORIES) - have):
+            LOGGER.warning(
+                "%s %s: no Eurostat stock (left missing).", country, category
+            )
+    stock = stock[stock["year"] >= 1990]
+    out = pd.DataFrame(
         {
-            "country_id": selected["country_id"],
-            "year": selected["year"].astype(int),
-            "vehicle_category": selected["vehicle_category"],
-            "stock": selected["stock"].astype(float),
+            "country_id": stock["country_id"],
+            "year": stock["year"].astype(int),
+            "vehicle_category": stock["vehicle_category"],
+            "stock": stock["stock"].astype(float),
             "unit": "vehicles",
             "source": source,
         }
     ).sort_values(["country_id", "year", "vehicle_category"], ignore_index=True)
-    return NationalStockSchema.validate(stock)
+    return NationalStockSchema.validate(out)
 
 
-def main(paths, geo_codes, source, exclude, output_path):
-    """Read the datasets, derive categories, drop unreliable values and write parquet."""
-    derived = derive_categories(read_stock_tables(paths))
-    stock = drop_excluded(to_national_stock(derived, geo_codes, source), exclude)
-    stock.to_parquet(output_path, index=False)
+def main(
+    paths, geo_codes, source, settings, neighbours, extend, output_path, detail_path
+):
+    """Build the module stock, drop unreliable values and write it and the per-value detail."""
+    tables = read_stock_tables(paths)
+    ages = read_sdmx(paths["road_eqs_lorroa"], {"unit": "NR"}, keep=["vehicle", "age"])
+    extensions = {
+        country: pd.read_parquet(paths[key])
+        for country, key in extend.items()
+        if country in geo_codes
+    }
+    jrc = pd.read_parquet(paths["jrc"])[[*KEYS, "stock"]]
+    stock = module_stock(tables, ages, geo_codes, settings, neighbours, extensions, jrc)
+    national = drop_excluded(
+        to_national_stock(stock, source), settings.get("exclude", {})
+    )
+    kept = national[KEYS].assign(kept=True)
+    detail = stock.merge(kept, on=KEYS, how="left")
+    detail.loc[detail["kept"].isna() & (detail["year"] >= 1990), "origin"] = "excluded"
+    detail.drop(columns="kept").to_parquet(detail_path, index=False)
+    national.to_parquet(output_path, index=False)
 
 
 if __name__ == "__main__":
@@ -121,6 +153,9 @@ if __name__ == "__main__":
         paths=dict(snakemake.input),  # noqa: F821
         geo_codes=snakemake.params.geo_codes,  # noqa: F821
         source=snakemake.params.source,  # noqa: F821
-        exclude=snakemake.params.exclude,  # noqa: F821
+        settings=snakemake.params.settings,  # noqa: F821
+        neighbours=snakemake.params.neighbours,  # noqa: F821
+        extend=snakemake.params.extensions,  # noqa: F821
         output_path=snakemake.output.stock,  # noqa: F821
+        detail_path=snakemake.output.detail,  # noqa: F821
     )

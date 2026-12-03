@@ -4,12 +4,14 @@
 #   vehicle-km:    EU27 JRC-IDEES 2023; GBR, NOR Eurostat; CHE BFS;
 #                  MKD Eurostat (cars, buses) + MAKSTAT (heavy-duty).
 #                  ALB, BIH, MNE, SRB, XKX, ISL: none (left missing).
-#   vehicle stock: EU27 JRC-IDEES 2023; NOR, ALB, BIH, MNE, SRB Eurostat; CHE BFS;
-#                  GBR DfT; MKD MAKSTAT; ISL Statistics Iceland; XKX ASK.
+#   vehicle stock: Eurostat for every country (gaps: JRC-IDEES 2023 where it agrees with
+#                  Eurostat, GBR DfT scaled to Eurostat; MULTIYEAR_PLAN.md §6.12).
 countries:
   [AUT, BEL, BGR, CYP, CZE, DEU, DNK, ESP, EST, FIN, FRA, GRC, HRV, HUN, IRL, ITA,
    LTU, LUX, LVA, MLT, NLD, POL, PRT, ROU, SVK, SVN, SWE, GBR, NOR, CHE, MKD,
    ALB, BIH, MNE, SRB, XKX, ISL]
+# First and last year of the national road vehicle stock (and, later, vehicle-km) tables.
+years: {first: 2005, last: 2024}
 # Heavy-duty vehicle-km (territorial): years, calibration year and method parameters.
 heavy_duty:
   years: [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024]

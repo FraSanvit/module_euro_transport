@@ -52,8 +52,11 @@ rule prepare_eurostat_road_stock:
         road_eqs_carmot="<resources>/automatic/eurostat/raw/road_eqs_carmot.csv",
         road_eqs_busveh="<resources>/automatic/eurostat/raw/road_eqs_busveh.csv",
         road_eqs_mopeds="<resources>/automatic/eurostat/raw/road_eqs_mopeds.csv",
+        dft="<resources>/automatic/dft/road_stock.parquet",
+        jrc=rules.combine_jrc_idees_road_stock.output.stock,
     output:
         stock="<resources>/automatic/eurostat/road_stock.parquet",
+        detail="<resources>/automatic/eurostat/road_stock_detail.parquet",
     log:
         "<logs>/prepare_eurostat_road_stock.log",
     conda:
@@ -66,8 +69,10 @@ rule prepare_eurostat_road_stock:
             for country in stock_countries_from("eurostat_stock")
         },
         source=internal["resources"]["automatic"]["eurostat_stock"]["source"],
-        exclude=internal["resources"]["automatic"]["eurostat_stock"].get("exclude", {}),
+        settings=internal["resources"]["automatic"]["eurostat_stock"],
+        neighbours=internal["gap_filling"]["neighbours"],
+        extensions=internal["resources"]["automatic"]["eurostat_stock"]["extend"],
     message:
-        "Derive the road vehicle stock per vehicle category from Eurostat for the countries routed to it."
+        "Road vehicle stock per vehicle category from Eurostat (second parts filled, gaps from DfT and JRC-IDEES where consistent, heavy duty corrected to active vehicles)."
     script:
         "../scripts/prepare_eurostat_road_stock.py"

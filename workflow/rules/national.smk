@@ -73,7 +73,8 @@ rule fill_national_road_stock:
         max_years=internal["gap_filling"]["interpolation_max_years"],
         countries=config["countries"],
         neighbours=internal["gap_filling"]["neighbours"],
+        years=module_years(),
     message:
-        "Fill gaps in the national road vehicle stock (interpolation of inner gaps, missing categories from neighbour ratios to cars)."
+        "Fill gaps in the national road vehicle stock (interpolation of inner gaps, other missing years from the own ratio to cars, missing categories from neighbour ratios to cars)."
     script:
         "../scripts/fill_national_tables.py"

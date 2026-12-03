@@ -4,6 +4,17 @@ type: object
 additionalProperties: false
 required: [countries, heavy_duty]
 properties:
+  years:
+    description: >-
+      First and last year of the national road vehicle stock (and, later, vehicle-km)
+      tables. The heavy-duty level chain has its own `heavy_duty.years`.
+    type: object
+    additionalProperties: false
+    required: [first, last]
+    properties:
+      first: {type: integer, minimum: 1990, maximum: 2100}
+      last: {type: integer, minimum: 1990, maximum: 2100}
+    default: {first: 2005, last: 2024}
   countries:
     description: >-
       Countries to process, as ISO 3166-1 alpha-3 codes. Vehicle-km: EU27 from

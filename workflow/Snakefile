@@ -44,6 +44,7 @@ include: "rules/pxweb.smk"
 include: "rules/national.smk"
 include: "rules/heavy_duty.smk"
 include: "rules/heavy_duty_spatial.smk"
+include: "rules/road_stock.smk"
 include: "rules/diagnostics.smk"
 
 
